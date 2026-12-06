@@ -1,5 +1,9 @@
 # Validación del panel — actualización 06/12/2026
 
+## Revisión visual final
+
+La revisión final está documentada en [Rediseño del panel](REDISENO_PANEL.md#pulido-visual-final--6-de-diciembre-de-2026): 64 pruebas Python correctas y 2 omitidas, suite DOM aprobada y 58 comprobaciones de navegador en escritorio, tablet y móvil. Se conserva la navegación lateral en escritorio, con menú plegable en anchos de hasta 860 px. La revisión de resoluciones emuladas no sustituye una prueba en hardware móvil real.
+
 ## Estado actual v0.4
 
 - La suite original de 21 pruebas se conserva. La validación ampliada y sus
@@ -18,8 +22,8 @@
 
 No se han conectado las laptops reales mediante Tailscale ni se han ejecutado
 los agentes de los compañeros desde este entorno. La prueba distribuida real se
-realiza siguiendo [la guía del equipo](CONECTAR_GRUPOS.md). El entorno no permite
-iniciar Chromium: continúa pendiente una revisión visual de los nuevos estados.
+realiza siguiendo [la guía del equipo](CONECTAR_GRUPOS.md). Chromium headless permitió revisar visualmente los estados y sus regresiones
+en esta revisión; no se verificaron servicios remotos.
 
 ## Aceptación en la red del equipo
 
@@ -35,6 +39,6 @@ iniciar Chromium: continúa pendiente una revisión visual de los nuevos estados
 
 ## Base visual anterior
 
-Se mantienen Newsreader y Public Sans locales con sus licencias, el directorio
-en filas y la navegación horizontal. Las pruebas DOM no sustituyen inspección
+Se conservan los archivos de fuentes locales y sus licencias; el panel usa
+Public Sans, catálogo en filas y navegación lateral adaptable. Las pruebas DOM no sustituyen inspección
 visual en Firefox ni una evaluación de accesibilidad completa.

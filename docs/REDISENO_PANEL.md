@@ -1,5 +1,56 @@
 # Rediseño del panel PIMS
 
+## Pulido visual final — 6 de diciembre de 2026
+
+Esta revisión conserva estructura, navegación, tipografía local, paleta y funcionalidad. Los apartados posteriores documentan el rediseño previo; las medidas de esta sección son las vigentes.
+
+| Before | After | Por qué |
+| --- | --- | --- |
+| Texto secundario de 13 px y tinta `#546571` | 14 px y `#485c68`; etiquetas de estado de 13 px | Mejorar lectura sin competir con títulos |
+| Indicadores de unos 92 px en escritorio | Franja de unos 60 px, cifra de 24 px junto a su etiqueta | Reservar el protagonismo al catálogo |
+| Barra lateral de 224/204 px | 216/200 px; menú plegable hasta 860 px | Mantener navegación lateral en escritorio y liberar ancho en tablet vertical |
+| Integración y falta de configuración repetidas | Estado breve y metadato de adaptador; información completa en detalle | Facilitar la lectura de las ocho filas |
+| Acciones con posiciones distintas según su número | Dos posiciones estables para preparar y consultar; adaptación a una columna en móvil | Alinear acciones sin agregar botones inexistentes |
+| Filas sin señal de interacción | Hover de superficie para ratón, foco de fila y contorno visible de control | Ubicar la acción sin convertir toda la fila en un botón |
+| Una comprobación sin URLs dejaba «—» | «—» antes de comprobar y «0» tras comprobar sin respuestas HTTP exitosas | Diferenciar falta de comprobación de una comprobación sin éxitos |
+| Estado degradado siempre «Accesible» | «HTTP responde», «Error HTTP» o «Sin sonda HTTP», según evidencia | No presentar errores ni ausencia de sonda como disponibilidad |
+
+No se modificaron seguridad, contratos, registro, adaptadores, rutas ni persistencia. «HTTP responde» usa ámbar: una sonda no demuestra autenticación, contrato, modelo ni persistencia. El verde sigue reservado al estado de contrato validado que informa el backend. Los detalles conservan resultado y fecha de última operación observada.
+
+### Skills y revisión del movimiento
+
+Se aplicó `emil-design-eng` a jerarquía, densidad, foco y adaptación de controles. Se consultó `learn-taste`: las correcciones se aplicaron a este panel, sin crear reglas persistentes de preferencias; ese workflow requiere proponerlas y obtener aprobación específica antes de escribirlas. No se abrió una aprobación adicional para el trabajo de interfaz ya autorizado.
+
+`review-animations` se aplicó con su referencia `STANDARDS.md`:
+
+| Before | After | Por qué |
+| --- | --- | --- |
+| Escala de pulsación en todos los botones de ratón, incluidos navegación y catálogo | Respuesta estática de pulsación en `app/web/panel.css:322`; hover y foco inmediatos en `app/web/panel.css:112` y `app/web/panel.css:232` | Evitar movimiento en acciones frecuentes; no necesita animación ni variante de movimiento reducido |
+
+Veredicto: **Approve**. No quedan transiciones, keyframes ni desplazamientos animados en la interfaz. No se añadieron librerías, degradados ni superficies decorativas.
+
+### Pruebas y evidencia
+
+- Python: `66` pruebas ejecutadas, `64` correctas y `2` omitidas por requerir PostgreSQL 17 efímero explícito. Incluye seguridad, contratos de ocho agentes y nueva regresión de registro/adaptador sin acreditar operación.
+- DOM: suite aprobada con formularios, idempotencia, errores, flujo, modal, historial y salida segura. Se actualizó su arnés para la tabla y paginación existentes, cifras sin relleno y el stub de `scrollIntoView` ausente en jsdom. Se añadieron regresiones de los estados presentados y de la cuenta tras comprobar conexiones sin URLs.
+- Chromium headless: `58` comprobaciones aprobadas en anchos de `1440`, `1024`, `768`, `390` y `320` px, con altura de `1000` px. Cinco vistas sin desbordamiento horizontal; cero errores JavaScript. Incluye navegación con teclado, Escape, errores, contratos de formularios, historial con datos extremos, descarga JSON, texto al 200% y movimiento reducido.
+- Se inspeccionaron capturas de escritorio, tablet y móvil; también formulario, plan de integración, historial con fixtures y foco. La revisión usa la vista previa aislada, sin credenciales, BD ni URLs de agentes. Los fixtures están marcados en las capturas y no se escriben en la aplicación.
+- Hover y foco comprobados adicionalmente con ratón emulado: la fila cambia a `rgb(247, 250, 249)`, el control conserva contorno visible y transición de `0s`, sin errores JavaScript. Para ello se inició un perfil temporal con `--blink-settings=availableHoverTypes=2,primaryHoverType=2,availablePointerTypes=4,primaryPointerType=4`, porque el headless de esta máquina informa `hover:none` y `pointer:none` por defecto.
+- `node --check` para aplicación, prueba DOM y script de navegador; `git diff --check` sin errores.
+
+Capturas y métricas de esta revisión: `/tmp/pims-polish-evidence/`. No se acredita conectividad de agentes remotos ni se ha probado hardware móvil físico.
+
+Para repetir con un navegador temporal en loopback en el puerto 9230 y la vista previa en 9019:
+
+```bash
+.venv/bin/python -m unittest discover -s tests -v
+NODE_PATH=/tmp/pims-panel-dom/node_modules PYTHON=.venv/bin/python node tests/panel_dom.cjs
+PIMS_UI_OUTPUT=/tmp/pims-polish-evidence PIMS_UI_DEBUG_PORT=9230 node scripts/validar_panel.mjs
+```
+
+La ruta de jsdom es una instalación de pruebas ya disponible fuera del proyecto. No se añadió ninguna dependencia de ejecución.
+
+
 El cambio afecta `app/web/index.html`, `app/web/panel.css` y `app/web/panel.js`. La seguridad permanece en archivos separados y tiene su propia batería de pruebas. No se cambian rutas del backend, modelos, ejecución de agentes, contratos ni persistencia.
 
 ## Problemas y decisiones

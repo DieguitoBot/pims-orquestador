@@ -1,6 +1,6 @@
 "use strict";
 const $ = (id) => document.getElementById(id);
-const state = { agents: [], response: null, report: null, busy: false, history: [], historyOffset: 0, historyLoaded: false, historyLoading: false };
+const state = { agents: [], connectionsChecked: false, response: null, report: null, busy: false, history: [], historyOffset: 0, historyLoaded: false, historyLoading: false };
 const views = {
   panel: "Vista general",
   evaluar: "Nueva solicitud",
@@ -9,19 +9,19 @@ const views = {
   historial: "Historial",
 };
 const statuses = {
-  registered: ["Registrado · sin comprobar", "muted"],
+  registered: ["Sin comprobar", "muted"],
   not_configured: ["Sin configurar", "amber"],
   adapter_pending: ["Adaptador pendiente", "muted"],
   offline: ["Sin conexión", "red"],
   online: ["Contrato validado", "green"],
-  degraded: ["Accesible · validación pendiente", "amber"],
+  degraded: ["Validación pendiente", "amber"],
   incompatible: ["Contrato incompatible", "red"],
   maintenance: ["En mantenimiento", "amber"],
   disabled: ["Desactivado", "muted"],
   sin_comprobar: ["Sin comprobar", "muted"],
   pendiente: ["Por integrar", "muted"],
   sin_configurar: ["Sin configurar", "amber"],
-  responde: ["HTTP responde", "green"],
+  responde: ["HTTP responde", "amber"],
   no_responde: ["No responde", "red"],
   error: ["Revisar conexión", "red"],
 };
@@ -49,7 +49,14 @@ function link(label, url) {
 function badge(agent) {
   const key =
     agent.state || (agent.integracion === "pendiente" ? "pendiente" : agent.conectividad);
-  const [label, cls] = statuses[key] || statuses.sin_comprobar;
+  // Reachability alone never proves authentication or a working operation.
+  let presentation = statuses[key] || statuses.sin_comprobar;
+  if (key === "degraded") {
+    presentation = agent.conectividad === "responde" ? ["HTTP responde", "amber"]
+      : agent.conectividad === "error" ? ["Error HTTP", "red"]
+      : ["Sin sonda HTTP", "amber"];
+  }
+  const [label, cls] = presentation;
   return el("span", label, "pill " + cls);
 }
 function activate(view, focus = true) {
@@ -106,7 +113,9 @@ function renderAgents() {
     title.append(icon, el("h3", a.nombre || a.id));
     info.append(title, el("p", functions[a.id] || a.descripcion || "Especialidad sin describir"));
     const status = el("div", null, "card-top");
-    status.append(badge(a), el("small", (a.adapter_implemented ? "Adaptador implementado" : "Integración pendiente") + (a.configurado ? " · Conexión configurada" : " · Sin conexión configurada")));
+    status.append(badge(a));
+    const integration = a.adapter_implemented ? "Adaptador HTTP" : "Contrato local";
+    status.append(el("small", integration + (a.configurado ? " · URL definida" : "")));
     if (a.last_operation_at) status.append(el("small", "Última operación: " + formatDate(a.last_operation_at)));
     const actions = el("div", null, "card-bottom");
     const more = el("button", "Ver detalle", "text-button");
@@ -128,8 +137,7 @@ function renderAgents() {
   grid.setAttribute("aria-busy", "false");
   $("count-agents").textContent = String(state.agents.length);
   $("count-adapters").textContent = String(state.agents.filter(a => a.adapter_implemented).length);
-  const checked = state.agents.some(a => a.reachable !== null && a.reachable !== undefined);
-  $("count-online").textContent = checked ? String(state.agents.filter(a => a.conectividad === "responde").length) : "—";
+  $("count-online").textContent = state.connectionsChecked ? String(state.agents.filter(a => a.conectividad === "responde").length) : "—";
   renderPlan();
 }
 function detail(a) {
@@ -144,7 +152,7 @@ function detail(a) {
   const dl = el("dl");
   for (const [label, value] of [
     ["Integración", a.adapter_implemented ? "Adaptador implementado" : "Adaptador pendiente"],
-    ["Conexión", a.configurado ? "Configurada; requiere comprobación" : "Pendiente de configurar"],
+    ["URL del servicio", a.configurado ? "Definida; no acredita disponibilidad" : "Pendiente de configurar"],
     ["Última comprobación", a.detalle || "Sin comprobación de conectividad en esta sesión"],
     ["Última operación", a.last_operation_at ? formatDate(a.last_operation_at) : "Sin observaciones"],
     ["Resultado observado", a.operation_succeeded === true ? "Operación satisfactoria observada" : a.operation_succeeded === false ? "Última operación sin éxito" : "Sin comprobar"],
@@ -213,6 +221,7 @@ async function checkConnections() {
     if (!r.ok) throw Error(httpError(r, "No se pudo comprobar la conectividad."));
     const data = await r.json();
     state.agents = data.agentes;
+    state.connectionsChecked = true;
     renderAgents();
     $("connection-notice").textContent =
       "Comprobado a las " +

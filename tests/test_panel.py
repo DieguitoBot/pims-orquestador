@@ -32,6 +32,18 @@ class TestPanel(unittest.TestCase):
         riesgo = next(a for a in r.json() if a['id'] == 'riesgos')
         self.assertIsNone(riesgo['interfaz_url'])
 
+    def test_registro_y_adaptador_no_acreditan_servicio_operativo(self):
+        with patch.dict('app.observations.LAST', {}, clear=True), patch.dict(os.environ, {'RIESGOS_URL': 'http://riesgos', 'INCIDENTES_URL': ''}):
+            agents = catalogo()
+        risk = next(a for a in agents if a['id'] == 'riesgos')
+        self.assertTrue(risk['adapter_implemented'])
+        self.assertTrue(risk['configurado'])
+        self.assertEqual(risk['state'], 'registered')
+        self.assertEqual(risk['conectividad'], 'sin_comprobar')
+        self.assertTrue(all(a['reachable'] is None for a in agents))
+        self.assertTrue(all(a['operation_succeeded'] is None for a in agents))
+        self.assertTrue(all(not a['contract_validated'] for a in agents))
+
     def test_singular_no_ejecuta_y_explica_identificador(self):
         r = self.client.post('/api/agentes/riesgo/ejecutar', json={'entrada': {}})
         self.assertEqual(r.status_code, 404)

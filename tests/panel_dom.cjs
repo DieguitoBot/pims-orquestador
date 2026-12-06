@@ -32,6 +32,8 @@ const dom = new JSDOM(
 );
 const w = dom.window;
 w.scrollTo = () => {};
+// jsdom has no layout; scrolling is verified in the browser suite.
+w.HTMLElement.prototype.scrollIntoView = () => {};
 w.HTMLDialogElement.prototype.showModal = function () {
   this.open = true;
 };
@@ -60,7 +62,7 @@ let nextResponse = {
 };
 w.fetch = async (url, options) => {
   if (!options || !options.method) {
-    if (url === "/api/ejecuciones") return {ok:true, json:async () => ({
+    if (url === "/api/ejecuciones" || url.startsWith("/api/ejecuciones?")) return {ok:true, json:async () => ({
       persistence:"postgresql", items:[{solicitud_id:"stored-id", operation:"incidente_proveedor", status:"partially_completed"}]
     })};
     if (url === "/api/v1/flujos") return {ok:true, json:async () => [
@@ -119,15 +121,20 @@ function submit() {
   );
 }
 (async () => {
-  w.eval(fs.readFileSync(path.join(root, "app/web/panel.js"), "utf8"));
+  w.eval(fs.readFileSync(path.join(root, "app/web/panel.js"), "utf8") + "\nwindow.testBadge = badge;");
   await waitFor(() => w.document.querySelectorAll(".agent-card").length === 8);
-  assert.equal($("count-agents").textContent, "08");
-  assert.equal($("count-adapters").textContent, "05");
+  assert.equal($("count-agents").textContent, "8");
+  assert.equal($("count-adapters").textContent, "5");
   assert.equal($("count-online").textContent, "—");
   assert.equal(w.document.querySelectorAll(".plan-row").length, 8);
+  assert.equal(w.testBadge({state:"registered", adapter_implemented:true, configurado:true}).textContent, "Sin comprobar");
+  assert.equal(w.testBadge({state:"degraded", conectividad:"responde"}).textContent, "HTTP responde");
+  assert.equal(w.testBadge({state:"degraded", conectividad:"error"}).textContent, "Error HTTP");
+  assert.equal(w.testBadge({state:"degraded", conectividad:"sin_comprobar"}).textContent, "Sin sonda HTTP");
+  assert(w.testBadge({state:"degraded", conectividad:"responde"}).classList.contains("amber"));
   $("check-connections").click();
   await waitFor(() => !$("check-connections").disabled);
-  assert.equal($("count-online").textContent, "01");
+  assert.equal($("count-online").textContent, "1");
   $("new-request").click();
   assert.equal($("view-evaluar").hidden, false);
   $("operation").value = "riesgos";
@@ -249,9 +256,9 @@ function submit() {
   assert($("result-content").textContent.includes("terceros → riesgos"));
   assert.equal($("download-report").hidden, false);
   $("load-history").click();
-  await waitFor(() => $("history-list").querySelectorAll("article").length === 1);
+  await waitFor(() => $("history-list").querySelectorAll("tbody tr").length === 1);
   assert($("history-notice").textContent.includes("persistente"));
-  assert($("history-list").textContent.includes("partially_completed"));
+  assert($("history-list").textContent.includes("Parcial"));
   $("operation").value = "dsar";
   $("operation").dispatchEvent(new w.Event("change"));
   assert.equal($("risk-fields").hidden, true);
@@ -268,7 +275,7 @@ function submit() {
   $("check-connections").click();
   await waitFor(() => !$("check-connections").disabled);
   assert.equal(w.document.querySelectorAll(".agent-card").length, 8);
-  assert.equal($("count-online").textContent, "00");
+  assert.equal($("count-online").textContent, "0");
   assert.deepEqual(errors, []);
   console.log(
     "DOM OK: catálogo, navegación, conexiones, formulario real, errores, flujo, modal y salida segura.",
