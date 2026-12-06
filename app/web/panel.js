@@ -1,6 +1,6 @@
 "use strict";
 const $ = (id) => document.getElementById(id);
-const state = { agents: [], response: null, report: null, busy: false };
+const state = { agents: [], response: null, report: null, busy: false, history: [], historyOffset: 0, historyLoaded: false, historyLoading: false };
 const views = {
   panel: "Vista general",
   evaluar: "Nueva solicitud",
@@ -64,12 +64,16 @@ function activate(view, focus = true) {
     else n.removeAttribute("aria-current");
   });
   $("breadcrumb").textContent = views[view];
+  document.title = "PIMS · " + views[view];
+  $("nav-toggle").setAttribute("aria-expanded", "false");
+  document.querySelector(".masthead").dataset.open = "false";
+  if (view === "historial" && !state.historyLoaded) loadHistory();
   if (location.hash !== "#" + view) history.replaceState(null, "", "#" + view);
   if (focus) {
     const h = $("view-" + view).querySelector("h1");
     h.tabIndex = -1;
     h.focus({ preventScroll: true });
-    window.scrollTo({ top: 0, behavior: "smooth" });
+    window.scrollTo({ top: 0, behavior: "instant" });
   }
 }
 function choose(id) {
@@ -77,53 +81,55 @@ function choose(id) {
   updateOperation();
   activate("evaluar");
 }
+const functions = {
+  riesgos: "Evaluación y tratamiento de riesgos",
+  incidentes: "Análisis de incidentes de privacidad",
+  terceros: "Proveedores y acuerdos de tratamiento",
+  evidencias: "Cobertura e integridad del expediente",
+  dsar: "Análisis normativo de derechos",
+  consentimientos: "Gestión de consentimientos",
+  privacy_coach: "Orientación técnica de privacidad",
+  soa_studio: "Declaración de aplicabilidad",
+};
 function renderAgents() {
   const grid = $("agent-grid");
-  grid.replaceChildren();
+  const rows = [];
   const ordered = [...state.agents].sort((a, b) =>
     a.id === "riesgos" ? -1 : b.id === "riesgos" ? 1 : 0,
   );
   for (const a of ordered) {
-    const card = el(
-      "article",
-      null,
-      "agent-card" + (a.id === "riesgos" ? " highlight" : ""),
-    );
-    const top = el("div", null, "card-top");
-    top.append(el("span", a.sigla, "agent-icon"), badge(a));
-    card.append(top, el("h3", a.nombre), el("p", a.descripcion));
-    const bottom = el("div", null, "card-bottom");
-    bottom.append(
-      el(
-        "span",
-        a.integracion !== "pendiente"
-          ? "Adaptador disponible"
-          : "Adaptador pendiente",
-      ),
-    );
-    const b = el(
-      "button",
-      a.operacion ? "Preparar solicitud ↗" : "Ver detalle →",
-      "text-button",
-    );
-    b.type = "button";
-    b.addEventListener("click", () => (a.operacion ? choose(a.id) : detail(a)));
-    bottom.append(b);
-    card.append(bottom);
-    grid.append(card);
+    const card = el("article", null, "agent-card");
+    const info = el("div", null, "agent-info");
+    const title = el("div", null, "agent-title");
+    const icon = el("span", a.sigla || "—", "agent-icon");
+    icon.setAttribute("aria-hidden", "true");
+    title.append(icon, el("h3", a.nombre || a.id));
+    info.append(title, el("p", functions[a.id] || a.descripcion || "Especialidad sin describir"));
+    const status = el("div", null, "card-top");
+    status.append(badge(a), el("small", (a.adapter_implemented ? "Adaptador implementado" : "Integración pendiente") + (a.configurado ? " · Conexión configurada" : " · Sin conexión configurada")));
+    if (a.last_operation_at) status.append(el("small", "Última operación: " + formatDate(a.last_operation_at)));
+    const actions = el("div", null, "card-bottom");
+    const more = el("button", "Ver detalle", "text-button");
+    more.type = "button";
+    more.setAttribute("aria-label", "Ver detalle de " + (a.nombre || a.id));
+    more.addEventListener("click", () => detail(a));
+    if (a.operacion) {
+      const prepare = el("button", "Preparar solicitud →", "text-button");
+      prepare.type = "button";
+      prepare.setAttribute("aria-label", "Preparar solicitud para " + (a.nombre || a.id));
+      prepare.addEventListener("click", () => choose(a.id));
+      actions.append(prepare);
+    }
+    actions.append(more);
+    card.append(info, status, actions);
+    rows.push(card);
   }
-  $("count-agents").textContent = String(state.agents.length).padStart(2, "0");
-  $("count-adapters").textContent = String(
-    state.agents.filter((a) => a.integracion !== "pendiente").length,
-  ).padStart(2, "0");
-  if (
-    state.agents.some(
-      (a) => !["sin_comprobar", "pendiente"].includes(a.conectividad),
-    )
-  )
-    $("count-online").textContent = String(
-      state.agents.filter((a) => a.conectividad === "responde").length,
-    ).padStart(2, "0");
+  grid.replaceChildren(...(rows.length ? rows : [el("p", "No hay agentes registrados.", "empty-state")]));
+  grid.setAttribute("aria-busy", "false");
+  $("count-agents").textContent = String(state.agents.length);
+  $("count-adapters").textContent = String(state.agents.filter(a => a.adapter_implemented).length);
+  const checked = state.agents.some(a => a.reachable !== null && a.reachable !== undefined);
+  $("count-online").textContent = checked ? String(state.agents.filter(a => a.conectividad === "responde").length) : "—";
   renderPlan();
 }
 function detail(a) {
@@ -134,9 +140,15 @@ function detail(a) {
     badge(a),
     el("p", a.descripcion),
   );
+  root.querySelector("h2").id = "agent-detail-title";
   const dl = el("dl");
   for (const [label, value] of [
-    ["Recibe", a.entrada],
+    ["Integración", a.adapter_implemented ? "Adaptador implementado" : "Adaptador pendiente"],
+    ["Conexión", a.configurado ? "Configurada; requiere comprobación" : "Pendiente de configurar"],
+    ["Última comprobación", a.detalle || "Sin comprobación de conectividad en esta sesión"],
+    ["Última operación", a.last_operation_at ? formatDate(a.last_operation_at) : "Sin observaciones"],
+    ["Resultado observado", a.operation_succeeded === true ? "Operación satisfactoria observada" : a.operation_succeeded === false ? "Última operación sin éxito" : "Sin comprobar"],
+    ["Recibe", a.entrada || "No especificado"],
     ["Devuelve", a.salida],
     ["Siguiente conexión", a.siguiente_paso],
     ["Capacidades declaradas", (a.capabilities || []).join(", ")],
@@ -144,7 +156,7 @@ function detail(a) {
     ["Commit inspeccionado", a.source_commit || "Sin fijar"],
     ["Contrato remoto", a.contract_validated ? "Validado" : "No validado por la sonda HTTP"],
   ])
-    dl.append(el("dt", label), el("dd", value));
+    dl.append(el("dt", label), el("dd", value || "No especificado"));
   root.append(dl, link("Revisar repositorio ↗", a.repositorio));
   $("agent-dialog").showModal();
 }
@@ -178,16 +190,18 @@ function renderPlan() {
 async function loadCatalog() {
   try {
     const r = await fetch("/api/agentes");
-    if (!r.ok) throw Error();
+    if (!r.ok) throw Error(httpError(r, "No se pudo consultar el catálogo."));
     state.agents = await r.json();
     renderAgents();
     $("server-dot").className = "ok";
     $("server-label").textContent = "Orquestador activo";
-  } catch {
+  } catch (error) {
+    $("agent-grid").setAttribute("aria-busy", "false");
+    $("agent-grid").replaceChildren(el("p", "Catálogo no disponible. Recarga para volver a consultar.", "empty-state"));
     $("server-dot").className = "error";
-    $("server-label").textContent = "Sin conexión";
+    $("server-label").textContent = "Catálogo no disponible";
     $("connection-notice").textContent =
-      "No se pudo cargar el catálogo. Comprueba el servidor y recarga la página.";
+      error.message || "No se pudo cargar el catálogo. Recarga para volver a consultar.";
   }
 }
 async function checkConnections() {
@@ -196,7 +210,7 @@ async function checkConnections() {
   b.textContent = "Comprobando…";
   try {
     const r = await fetch("/api/agentes/estado");
-    if (!r.ok) throw Error();
+    if (!r.ok) throw Error(httpError(r, "No se pudo comprobar la conectividad."));
     const data = await r.json();
     state.agents = data.agentes;
     renderAgents();
@@ -204,16 +218,19 @@ async function checkConnections() {
       "Comprobado a las " +
       new Date(data.comprobado).toLocaleTimeString("es-PE") +
       ". HTTP responde confirma conectividad; prueba una evaluación para verificar modelo y persistencia.";
-  } catch {
+  } catch (error) {
     $("connection-notice").textContent =
-      "No se pudo comprobar la conectividad. Verifica que el orquestador siga activo.";
+      error.message || "No se pudo comprobar la conectividad. Verifica que el orquestador siga activo.";
   } finally {
     b.disabled = false;
-    b.textContent = "↻ Comprobar conexiones";
+    b.textContent = "Comprobar conexiones";
   }
 }
 function updateOperation() {
   const op = $("operation").value;
+  $("description-error").textContent = "";
+  $("description").removeAttribute("aria-invalid");
+  $("description").setCustomValidity("");
   $("risk-fields").hidden = ["incidentes", "dsar"].includes(op);
   $("provider-fields").hidden = op !== "objetivo";
   $("provider-id").disabled = op !== "objetivo";
@@ -231,6 +248,7 @@ function updateOperation() {
       "Coordina Incidentes → Riesgos: la respuesta del primer agente se añade como contexto a la evaluación.",
   };
   $("operation-help").textContent = help[op];
+  updateDescriptionCount();
   const routes = {
     dsar: [["Orquestador", "Valida el caso."], ["DSAR", "Recupera evidencia normativa y devuelve una respuesta para revisión."]],
     objetivo: [
@@ -304,6 +322,14 @@ function renderResult(response, seconds) {
       "quiet",
     ),
   );
+  const metadata = el("dl", null, "trace-meta");
+  for (const [label, key] of [["Operación", "operation"], ["Actualización", "actualizado"], ["Estado", "status"], ["Solicitud", "request_id"], ["Ejecución", "execution_id"], ["Correlación", "correlation_id"]]) {
+    if (response[key] !== undefined && response[key] !== null)
+      metadata.append(el("dt", label), el("dd", key === "actualizado" ? formatDate(response[key]) : response[key]));
+  }
+  root.append(metadata);
+  if (response.error) root.append(el("p", response.error, "result-alert"));
+  addList(root, "Avisos de seguimiento", response.warnings);
   for (const s of steps) {
     const row = el("div", null, "trace-step");
     const a = state.agents.find((a) => a.id === s.agente);
@@ -469,9 +495,9 @@ async function execute(event) {
     description.length < 10 ||
     description.length > $("description").maxLength
   ) {
-    $("description").setCustomValidity(
-      "Escribe un escenario dentro del límite indicado.",
-    );
+    $("description-error").textContent = "Escribe entre 10 y " + $("description").maxLength + " caracteres.";
+    $("description").setAttribute("aria-invalid", "true");
+    $("description").setCustomValidity($("description-error").textContent);
     $("description").reportValidity();
     return;
   }
@@ -502,6 +528,7 @@ async function execute(event) {
   }
   const requestHeaders = {"Content-Type": "application/json", "Idempotency-Key": state.pendingRequest.key};
   state.busy = true;
+  $("request-form").setAttribute("aria-busy", "true");
   $("execute").disabled = true;
   $("execute").textContent = "Solicitud en curso…";
   $("result-panel").hidden = true;
@@ -519,6 +546,8 @@ async function execute(event) {
       " s. No cierres esta página.";
   };
   update();
+  status.focus({preventScroll: true});
+  status.scrollIntoView({block: "nearest", behavior: "instant"});
   const ticker = setInterval(update, 1000);
   const controller = new AbortController();
   const timeout = setTimeout(
@@ -542,7 +571,7 @@ async function execute(event) {
       response = await r.json();
       if (!r.ok)
         throw Error(
-          typeof response.detail === "string"
+          r.status === 429 ? httpError(r) : typeof response.detail === "string"
             ? response.detail
             : "No se pudo iniciar el objetivo.",
         );
@@ -557,7 +586,7 @@ async function execute(event) {
         const snapshot = await poll.json();
         if (!poll.ok)
           throw Error(
-            typeof snapshot.detail === "string"
+            poll.status === 429 ? httpError(poll) : typeof snapshot.detail === "string"
               ? snapshot.detail
               : "Se perdió la ejecución. Revisa los agentes antes de repetir.",
           );
@@ -574,7 +603,7 @@ async function execute(event) {
       response = await r.json();
       if (!r.ok)
         throw Error(
-          typeof response.detail === "string"
+          r.status === 429 ? httpError(r) : typeof response.detail === "string"
             ? response.detail
             : "El servidor rechazó la solicitud. Revisa los datos o la conexión.",
         );
@@ -602,6 +631,7 @@ async function execute(event) {
     clearInterval(ticker);
     clearTimeout(timeout);
     state.busy = false;
+    $("request-form").setAttribute("aria-busy", "false");
     $("execute").disabled = false;
     $("execute").textContent = "Ejecutar solicitud →";
   }
@@ -627,10 +657,37 @@ $("operation").addEventListener("change", updateOperation);
 $("example").addEventListener("click", () => {
   $("description").value = sample;
   $("description").setCustomValidity("");
+  $("description").removeAttribute("aria-invalid");
+  $("description-error").textContent = "";
+  updateDescriptionCount();
 });
-$("description").addEventListener("input", () =>
-  $("description").setCustomValidity(""),
-);
+$("description").addEventListener("input", () => {
+  $("description").setCustomValidity("");
+  $("description").removeAttribute("aria-invalid");
+  $("description-error").textContent = "";
+  updateDescriptionCount();
+});
+for (const id of ["description", "provider-id"]) $(id).addEventListener("invalid", () => {
+  $(id).setAttribute("aria-invalid", "true");
+  $(id === "description" ? "description-error" : "provider-error").textContent = id === "description"
+    ? "Escribe entre 10 y " + $("description").maxLength + " caracteres."
+    : "Introduce un ID entero mayor o igual a 1, o deja el campo vacío.";
+});
+$("provider-id").addEventListener("input", () => {
+  $("provider-id").removeAttribute("aria-invalid"); $("provider-error").textContent = "";
+});
+$("nav-toggle").addEventListener("click", () => {
+  const open = $("nav-toggle").getAttribute("aria-expanded") !== "true";
+  $("nav-toggle").setAttribute("aria-expanded", String(open));
+  document.querySelector(".masthead").dataset.open = String(open);
+});
+document.addEventListener("keydown", event => {
+  if (event.key === "Escape" && $("nav-toggle").getAttribute("aria-expanded") === "true") {
+    $("nav-toggle").setAttribute("aria-expanded", "false");
+    document.querySelector(".masthead").dataset.open = "false";
+    $("nav-toggle").focus();
+  }
+});
 $("request-form").addEventListener("submit", execute);
 $("check-connections").addEventListener("click", checkConnections);
 $("close-dialog").addEventListener("click", () => $("agent-dialog").close());
@@ -676,8 +733,8 @@ $("load-providers").addEventListener("click", async () => {
   try {
     const r = await fetch("/api/proveedores");
     const data = await r.json();
-    if (!r.ok || data.estado !== "completado")
-      throw Error(data.error || "No se pudo consultar el catálogo.");
+    if (!r.ok) throw Error(httpError(r, "No se pudo consultar el catálogo."));
+    if (data.estado !== "completado") throw Error(data.error || "No se pudo consultar el catálogo.");
     const select = $("provider-list");
     select.replaceChildren(el("option", "Selecciona un proveedor"));
     select.firstChild.value = "";
@@ -700,45 +757,150 @@ $("provider-list").addEventListener("change", () => {
   $("provider-id").value = $("provider-list").value;
 });
 
-$("load-history").addEventListener("click", async () => {
+function httpError(response, fallback = "El servidor rechazó la solicitud.") {
+  if (response.status === 429) {
+    const retry = response.headers.get("Retry-After");
+    return "Se alcanzó un límite temporal. " + (retry && /^\d+$/.test(retry) ? "Espera al menos " + retry + " s antes de volver a intentar." : "Espera y vuelve a intentar.") + " No se ha repetido la solicitud automáticamente.";
+  }
+  if (response.status === 401) return "Se requiere autenticación. Recarga la página e inicia sesión.";
+  if (response.status === 403) return "Tu rol no permite esta acción o el origen no está autorizado.";
+  return fallback;
+}
+function updateDescriptionCount() {
+  $("description-count").textContent = $("description").value.length + " / " + $("description").maxLength;
+}
+function formatDate(value) {
+  if (value === null || value === undefined || value === "") return "Sin fecha";
+  const date = new Date(typeof value === "number" ? value * 1000 : value);
+  return Number.isNaN(date.getTime()) ? "Fecha no disponible" : date.toLocaleString("es-PE", {dateStyle: "short", timeStyle: "short"});
+}
+const executionStates = {
+  running: ["En curso", "amber"], completed: ["Completada", "green"],
+  partially_completed: ["Parcial", "amber"], waiting_for_agent: ["Pendiente de agente", "muted"],
+  failed: ["Con errores", "red"], interrupted: ["Interrumpida", "amber"], cancelled: ["Cancelada", "muted"],
+};
+function operationName(operation) {
+  if (operation === "incidente_proveedor") return "Incidente con proveedor";
+  if (operation === "incidente-riesgo") return "Incidentes → Riesgos";
+  if (operation?.startsWith("agent:")) {
+    const id = operation.slice(6);
+    return state.agents.find(a => a.id === id)?.nombre || id;
+  }
+  return operation || "Operación sin especificar";
+}
+function confirmCancel() {
+  const dialog = $("cancel-dialog");
+  dialog.returnValue = "back";
+  dialog.showModal();
+  return new Promise(resolve => dialog.addEventListener("close", () => resolve(dialog.returnValue === "confirm"), {once: true}));
+}
+function renderHistory() {
   const root = $("history-list");
-  root.replaceChildren();
-  try {
-    const r = await fetch("/api/ejecuciones");
-    if (!r.ok) throw Error("No se pudo consultar el historial autorizado.");
-    const data = await r.json();
-    $("history-notice").textContent = data.persistence === "memory"
-      ? "Historial temporal en memoria: se pierde al reiniciar."
-      : "Historial persistente. Las ejecuciones interrumpidas requieren conciliación antes de repetir.";
-    if (!data.items.length) root.append(el("p", "Todavía no hay ejecuciones."));
-    for (const item of data.items) {
-      const row = el("article", null, "plan-row");
-      row.append(el("strong", item.operation), el("span", item.status), el("small", item.solicitud_id));
-      const open = el("button", "Ver resultado y trazabilidad", "text-button");
-      open.addEventListener("click", async () => {
+  const filter = $("history-status").value;
+  const items = state.history.filter(item => filter === "all" || item.status === filter);
+  $("history-count").textContent = items.length + " de " + state.history.length + " en esta página";
+  if (!items.length) {
+    root.replaceChildren(el("p", state.history.length ? "No hay solicitudes con este estado en esta página." : "Aún no hay ejecuciones. Crea una solicitud para comenzar.", "empty-state"));
+    return;
+  }
+  const wrap = el("div", null, "table-scroll");
+  const table = el("table");
+  table.setAttribute("role", "table");
+  table.append(el("caption", "Solicitudes · las fechas corresponden a la última actualización"));
+  const head = el("thead"); const headRow = el("tr");
+  for (const title of ["Solicitud / agente", "Estado", "Actualización", "Acciones"]) {
+    const cell = el("th", title); cell.scope = "col"; headRow.append(cell);
+  }
+  head.append(headRow); table.append(head);
+  const body = el("tbody");
+  for (const item of items) {
+    const row = el("tr");
+    const cells = ["Solicitud / agente", "Estado", "Actualización", "Acciones"].map(label => {
+      const cell = el("td"); cell.dataset.label = label; row.append(cell); return cell;
+    });
+    cells[0].append(el("strong", operationName(item.operation)), el("small", item.solicitud_id || "Sin identificador"));
+    const [label, color] = executionStates[item.status] || [item.status || item.estado || "Sin estado", "muted"];
+    cells[1].append(el("span", label, "pill " + color));
+    const date = el("time", formatDate(item.actualizado));
+    if (typeof item.actualizado === "number" && Number.isFinite(item.actualizado)) date.dateTime = new Date(item.actualizado * 1000).toISOString();
+    cells[2].append(date);
+    const open = el("button", "Ver resultado →", "text-button");
+    open.type = "button";
+    open.setAttribute("aria-label", "Ver resultado de " + operationName(item.operation) + " " + (item.solicitud_id || ""));
+    open.addEventListener("click", async () => {
+      open.disabled = true;
+      try {
         const response = await fetch("/api/ejecuciones/" + encodeURIComponent(item.solicitud_id));
-        if (!response.ok) { $("history-notice").textContent = "Resultado no disponible."; return; }
+        if (!response.ok) throw Error(httpError(response, "Resultado no disponible. Actualiza el historial."));
+        if (!state.busy) {
+          $("execution-status").hidden = true;
+          $("live-progress").hidden = true;
+        }
         renderResult(await response.json(), "—");
-        activate("evaluar");
-      });
-      row.append(open);
-      if (item.status === "running") {
-        const cancel = el("button", "Detener espera local", "text-button");
-        cancel.addEventListener("click", async () => {
-          cancel.disabled = true;
+        activate("evaluar", false);
+        $("result-panel").focus({preventScroll: true});
+        $("result-panel").scrollIntoView({block: "start", behavior: "instant"});
+      } catch (error) { $("history-notice").textContent = error.message; }
+      finally { open.disabled = false; }
+    });
+    cells[3].append(open);
+    if (item.status === "running") {
+      const cancel = el("button", "Detener espera local", "text-button");
+      cancel.type = "button";
+      cancel.addEventListener("click", async () => {
+        if (!await confirmCancel()) return;
+        cancel.disabled = true;
+        try {
           const response = await fetch("/api/ejecuciones/" + encodeURIComponent(item.solicitud_id) + "/cancelar", {method: "POST"});
-          $("history-notice").textContent = response.ok
-            ? "Espera detenida. El agente puede haber guardado datos: concilia antes de repetir."
-            : "No se pudo detener; verifica permisos y estado.";
-        });
-        row.append(cancel);
-      }
-      root.append(row);
+          if (!response.ok) throw Error(httpError(response, "No se pudo detener; verifica permisos y estado."));
+          await loadHistory();
+          $("history-notice").textContent = "Espera detenida. El agente puede haber guardado datos: concilia antes de repetir.";
+        } catch (error) { $("history-notice").textContent = error.message; }
+        finally { cancel.disabled = false; }
+      });
+      cells[3].append(cancel);
     }
+    body.append(row);
+  }
+  table.append(body); wrap.append(table); root.replaceChildren(wrap);
+}
+async function loadHistory() {
+  if (state.historyLoading) return;
+  state.historyLoading = true;
+  const root = $("history-list");
+  const previousOffset = state.historyDisplayedOffset || 0;
+  root.setAttribute("aria-busy", "true");
+  $("load-history").disabled = true;
+  $("load-history").textContent = "Actualizando…";
+  $("history-prev").disabled = true; $("history-next").disabled = true;
+  try {
+    const response = await fetch("/api/ejecuciones?limit=20&offset=" + state.historyOffset);
+    if (!response.ok) throw Error(httpError(response, "No se pudo consultar el historial autorizado."));
+    const data = await response.json();
+    state.history = data.items;
+    state.historyLoaded = true;
+    state.historyDisplayedOffset = state.historyOffset;
+    $("history-notice").textContent = data.persistence === "memory"
+      ? "Historial temporal: se pierde al reiniciar. Filtro aplicado a la página actual."
+      : "Historial persistente. Concilia ejecuciones interrumpidas antes de repetir. Filtro aplicado a la página actual.";
+    renderHistory();
+    $("history-page").textContent = "Página " + (state.historyOffset / 20 + 1);
     const flows = await fetch("/api/v1/flujos");
     if (flows.ok) $("configured-flows").replaceChildren(...(await flows.json()).map(f =>
-      el("p", f.id + " · " + f.steps.map(s => s.agent).join(" → ") + " · paralelismo máximo " + f.max_parallel)));
-  } catch (e) {
-    $("history-notice").textContent = e.message;
+      el("p", f.id + " · " + f.steps.map(step => step.agent).join(" → ") + " · paralelismo máximo " + f.max_parallel)));
+  } catch (error) {
+    state.historyOffset = previousOffset;
+    $("history-notice").textContent = error.message;
+  } finally {
+    root.setAttribute("aria-busy", "false");
+    $("load-history").disabled = false;
+    $("load-history").textContent = "Actualizar historial";
+    $("history-prev").disabled = state.historyOffset === 0;
+    $("history-next").disabled = state.history.length < 20;
+    state.historyLoading = false;
   }
-});
+}
+$("load-history").addEventListener("click", loadHistory);
+$("history-status").addEventListener("change", renderHistory);
+$("history-prev").addEventListener("click", () => { state.historyOffset = Math.max(0, state.historyOffset - 20); loadHistory(); });
+$("history-next").addEventListener("click", () => { state.historyOffset += 20; loadHistory(); });

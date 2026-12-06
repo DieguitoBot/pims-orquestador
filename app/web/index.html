@@ -7,64 +7,52 @@
     <meta content="light" name="color-scheme" />
     <title>PIMS · Centro de agentes</title>
     <link
-      href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 40 40'%3E%3Crect width='40' height='40' fill='%23e9e1d2'/%3E%3Ctext x='10' y='29' font-size='29' font-family='serif' fill='%239e3d28'%3EP%3C/text%3E%3C/svg%3E"
+      href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 40 40'%3E%3Crect width='40' height='40' fill='%23d8e9e1'/%3E%3Ctext x='10' y='29' font-size='29' font-family='sans-serif' fill='%23172e36'%3EP%3C/text%3E%3C/svg%3E"
       rel="icon"
     />
     <link
       as="font"
       crossorigin=""
-      href="/assets/fonts/Newsreader.woff2"
+      href="/assets/fonts/PublicSans.woff2"
       rel="preload"
       type="font/woff2"
     />
-    <link href="/assets/panel.css?v=editorial-1" rel="stylesheet" />
+    <link href="/assets/panel.css?v=workspace-2" rel="stylesheet" />
     <script defer="" src="/assets/panel.js"></script>
   </head>
   <body>
     <a class="skip" href="#contenido">Ir al contenido</a>
     <header class="masthead">
-      <div class="masthead-kicker">
-        <span>UNSA / SISTEMA DE GESTIÓN DE PRIVACIDAD</span
-        ><span>AREQUIPA, PERÚ</span>
-      </div>
       <div class="masthead-main">
-        <a aria-label="PIMS, vista general" class="brand" href="#panel"
-          >PIMS<span class="brand-dot">.</span></a
-        >
-        <div class="masthead-context">
-          Centro de agentes<br /><span
-            >Evaluación · coordinación · seguimiento</span
-          >
-        </div>
-        <div class="edition">
-          <span>ESPACIO DE TRABAJO</span
-          ><strong>Privacidad de la información</strong>
-        </div>
+        <a aria-label="PIMS, vista general" class="brand" href="#panel"><span class="brand-mark" aria-hidden="true">P</span><span>PIMS<small>Gestión de privacidad</small></span></a>
+        <button id="nav-toggle" class="secondary" aria-controls="main-navigation" aria-expanded="false">Menú</button>
       </div>
-      <nav aria-label="Secciones del centro PIMS" class="main-nav">
+      <p class="nav-label">Espacio de trabajo</p>
+      <nav aria-label="Secciones del centro PIMS" class="main-nav" id="main-navigation">
         <button class="nav-item active" data-view="panel">
-          <span aria-hidden="true">01</span> Vista general
+          Vista general
         </button>
         <button class="nav-item" data-view="evaluar">
-          <span aria-hidden="true">02</span> Nueva solicitud
+          Nueva solicitud
         </button>
         <button class="nav-item" data-view="flujos">
-          <span aria-hidden="true">03</span> Flujos de trabajo
+          Flujos de trabajo
         </button>
         <button class="nav-item" data-view="integracion">
-          <span aria-hidden="true">04</span> Plan de integración
+          Plan de integración
         </button>
         <button class="nav-item" data-view="historial">
-          <span aria-hidden="true">05</span> Historial
+          Historial
         </button>
       </nav>
+      <div class="sidebar-footer"><strong>UNSA</strong><span>Universidad Nacional de San Agustín de Arequipa</span></div>
     </header>
     <div class="workspace">
       <header class="topbar">
         <span
-          >OPERACIONES<span class="slash">/</span
+          >Espacio de trabajo<span class="slash">/</span
           ><strong id="breadcrumb">Vista general</strong></span
-        ><span class="server-state"
+        ><span class="server-state" role="status"
           ><i id="server-dot"></i
           ><span id="server-label">Conectando…</span></span
         >
@@ -73,22 +61,11 @@
         <section class="view" id="view-panel">
           <div class="heading hero">
             <div>
-              <p class="eyebrow">DIRECTORIO / 01 — 08</p>
-              <h1>Mesa de <em>privacidad.</em></h1>
-              <p class="lead">
-                Coordina evaluaciones, incidentes y evidencias desde un mismo
-                punto de entrada.
-              </p>
+              <p class="eyebrow">Centro de agentes</p>
+              <h1>Vista general</h1>
+              <p class="lead">Coordina solicitudes de privacidad y consulta el estado de tus integraciones.</p>
             </div>
-            <div class="hero-action">
-              <p class="eyebrow">COMENZAR POR UN CASO</p>
-              <button class="primary" id="new-request">
-                Nueva solicitud <span aria-hidden="true">↗</span>
-              </button>
-              <p class="hero-hint">
-                Describe el escenario. Elige un agente. Revisa su respuesta.
-              </p>
-            </div>
+            <button class="primary" id="new-request">Nueva solicitud <span aria-hidden="true">+</span></button>
           </div>
           <div aria-label="Resumen de integración" class="metrics">
             <div>
@@ -97,38 +74,32 @@
             </div>
             <div>
               <span class="metric-number" id="count-adapters">—</span
-              ><span>Adaptadores disponibles</span>
+              ><span>Adaptadores implementados</span>
             </div>
             <div>
               <span class="metric-number" id="count-online">—</span
-              ><span>Servicios que responden</span>
-            </div>
-            <div class="metric-note">
-              <span class="small-label">RECORRIDO DISPONIBLE</span
-              ><strong>Incidente → análisis integrado</strong
-              ><span>Una solicitud. Resultados atribuidos a cada agente.</span>
+              ><span>Respuestas HTTP comprobadas</span>
             </div>
           </div>
           <div class="section-heading">
             <div>
-              <h2>Agentes del sistema <span class="count-badge">08</span></h2>
-              <p>Consulta sus capacidades y el avance de cada conexión.</p>
+              <h2>Agentes <span class="count-badge">8</span></h2>
+              <p>Disponibilidad, integración y acceso a cada especialidad.</p>
             </div>
             <button class="secondary" id="check-connections">
-              ↻ Comprobar conexiones
+              Comprobar conexiones
             </button>
           </div>
           <p class="quiet" id="connection-notice" role="status">
             La conectividad se comprueba bajo demanda. Registrar un agente no lo
             conecta automáticamente.
           </p>
-          <div aria-live="polite" class="agent-grid" id="agent-grid"></div>
+          <div aria-label="Catálogo de agentes" aria-busy="true" class="agent-grid" id="agent-grid"><p class="empty-state">Cargando los ocho agentes…</p></div>
           <div class="note-strip">
             <span class="note-symbol">i</span>
             <p>
-              <strong>Servicios independientes, trabajo coordinado.</strong>
-              Cada grupo conserva sus modelos, documentos y base de datos. Este
-              centro envía las solicitudes a sus servicios.
+              <strong>Integraciones independientes.</strong>
+              La respuesta HTTP no acredita el contrato ni la disponibilidad de una operación.
             </p>
             <a href="#integracion"
               >Ver el plan <span aria-hidden="true">→</span></a
@@ -138,8 +109,8 @@
         <section class="view" hidden="" id="view-evaluar">
           <div class="heading compact">
             <div>
-              <p class="eyebrow">EJECUCIÓN</p>
-              <h1>Una nueva consulta.</h1>
+              <p class="eyebrow">Ejecución</p>
+              <h1>Nueva solicitud</h1>
               <p class="lead">
                 Describe el caso y elige cómo quieres analizarlo.
               </p>
@@ -147,8 +118,9 @@
           </div>
           <div class="execution-layout">
             <form class="surface form-panel" id="request-form">
-              <label for="operation">Tipo de solicitud</label
-              ><select id="operation">
+              <h2>Detalles del caso</h2><p class="field-help">Los campos con * son obligatorios.</p>
+              <label for="operation">Tipo de solicitud *</label
+              ><select id="operation" aria-describedby="operation-help" required>
                 <option value="objetivo">
                   Analizar incidente con proveedor · trabajo coordinado
                 </option>
@@ -162,23 +134,21 @@
                 Riesgos. Recibirás un informe conjunto y los pasos pendientes.
               </p>
               <div class="label-row">
-                <label for="description">Escenario a analizar</label
+                <label for="description">Escenario a analizar *</label
                 ><button class="text-button" id="example" type="button">
                   Usar ejemplo ficticio
                 </button>
               </div>
               <textarea
-                id="description"
+                id="description" aria-describedby="description-help description-error description-count"
                 maxlength="5000"
                 minlength="10"
                 placeholder="Describe los datos involucrados, lo ocurrido y los controles que conoces…"
                 required=""
-                rows="7"
+                rows="5"
               ></textarea>
-              <p class="field-help">
-                Expón hechos conocidos. Los controles que no mencionas deben
-                considerarse por verificar.
-              </p>
+              <div class="field-meta"><p class="field-help" id="description-help">Describe hechos conocidos y datos involucrados, sin incluir secretos.</p><span id="description-count" class="field-help">0 / 2000</span></div>
+              <p class="field-error" id="description-error" aria-live="polite"></p>
               <fieldset id="provider-fields">
                 <legend>Proveedor involucrado</legend>
                 <label for="provider-id"
@@ -186,7 +156,7 @@
                 >
                 <div class="provider-row">
                   <input
-                    id="provider-id"
+                    id="provider-id" aria-describedby="provider-help provider-error"
                     min="1"
                     placeholder="Por ejemplo: 4"
                     step="1"
@@ -207,6 +177,7 @@
                   lo señalará como dato pendiente y continuará con los demás
                   análisis.
                 </p>
+              <p class="field-error" id="provider-error" aria-live="polite"></p>
               </fieldset>
               <fieldset id="risk-fields">
                 <legend>Valoración inicial</legend>
@@ -251,17 +222,16 @@
                 una conexión, el informe será parcial y mostrará cómo
                 completarlo.
               </div>
-              <button class="primary submit" id="execute" type="submit">
+              <div class="form-actions"><button class="primary submit" id="execute" type="submit">
                 Ejecutar solicitud <span aria-hidden="true">→</span>
               </button>
               <p class="field-help">
-                Puede tardar varios minutos. Utiliza casos ficticios para las
-                pruebas.
-              </p>
+                Puede tardar varios minutos. El resultado quedará disponible en el historial.
+              </p></div>
             </form>
             <aside class="surface route-panel">
-              <p class="eyebrow">RECORRIDO DE LA SOLICITUD</p>
-              <h2>Qué ocurre al ejecutar</h2>
+              <p class="eyebrow">Agentes involucrados</p>
+              <h2>Recorrido de la solicitud</h2>
               <ol class="route-list" id="route-list"></ol>
               <div class="route-note">
                 <strong>Revisión humana</strong>
@@ -280,7 +250,7 @@
             class="execution-status"
             hidden=""
             id="execution-status"
-            role="status"
+            role="status" tabindex="-1"
           ></div>
           <section
             aria-label="Avance real de los agentes"
@@ -298,7 +268,7 @@
             aria-label="Resultado de la solicitud"
             class="surface result-panel"
             hidden=""
-            id="result-panel"
+            id="result-panel" tabindex="-1"
           >
             <div class="section-heading">
               <div>
@@ -323,8 +293,8 @@
         <section class="view" hidden="" id="view-flujos">
           <div class="heading compact">
             <div>
-              <p class="eyebrow">ORQUESTACIÓN</p>
-              <h1>Trabajar en conjunto.</h1>
+              <p class="eyebrow">Coordinación</p>
+              <h1>Flujos de trabajo</h1>
               <p class="lead">
                 Un caso puede necesitar más de una especialidad.
               </p>
@@ -372,8 +342,8 @@
         <section class="view" hidden="" id="view-integracion">
           <div class="heading compact">
             <div>
-              <p class="eyebrow">HOJA DE RUTA</p>
-              <h1>La ruta de integración.</h1>
+              <p class="eyebrow">Integración</p>
+              <h1>Plan de integración</h1>
               <p class="lead">
                 Adaptamos las capacidades existentes de cada grupo, una
                 operación a la vez.
@@ -396,15 +366,15 @@
           <div id="integration-plan"></div>
         </section>
         <section class="view" hidden id="view-historial">
-          <h1>Historial de ejecuciones</h1>
-          <p id="history-notice">Consulta estados, resultados parciales y acciones pendientes.</p>
-          <button class="primary" id="load-history">Actualizar historial</button>
-          <div id="history-list" aria-live="polite"></div>
-          <h2>Flujos configurables</h2>
-          <p>Las operaciones de cada flujo se ejecutan por contrato; ningún agente ausente se simula.</p>
-          <div id="configured-flows"></div>
+          <div class="heading compact"><div><p class="eyebrow">Seguimiento</p><h1>Historial de ejecuciones</h1><p class="lead">Consulta solicitudes, resultados y trazabilidad.</p></div><button class="secondary" id="load-history">Actualizar historial</button></div>
+          <p class="quiet" id="history-notice" role="status">El historial se carga al abrir esta sección.</p>
+          <div class="history-toolbar"><label for="history-status">Filtrar por estado</label><select id="history-status"><option value="all">Todos los estados</option><option value="running">En curso</option><option value="completed">Completadas</option><option value="partially_completed">Parciales</option><option value="waiting_for_agent">Pendientes de agente</option><option value="failed">Con errores</option><option value="interrupted">Interrumpidas</option><option value="cancelled">Canceladas</option></select><span class="quiet" id="history-count" role="status"></span></div>
+          <div id="history-list" aria-live="polite"><p class="empty-state">Sin consultar todavía.</p></div>
+          <div class="pagination" aria-label="Páginas del historial"><button class="secondary" id="history-prev" disabled>Anterior</button><span id="history-page">Página 1</span><button class="secondary" id="history-next" disabled>Siguiente</button></div>
+          <section class="configured-section"><h2>Flujos configurables</h2><p class="quiet">Operaciones definidas por contrato.</p>
+          <div id="configured-flows"></div></section>
         </section>
-        <dialog id="agent-dialog">
+        <dialog id="agent-dialog" aria-labelledby="agent-detail-title">
           <button
             aria-label="Cerrar detalle"
             class="dialog-close"
@@ -414,6 +384,7 @@
           </button>
           <div id="agent-detail"></div>
         </dialog>
+        <dialog id="cancel-dialog" aria-labelledby="cancel-title"><h2 id="cancel-title">¿Detener la espera local?</h2><p>El agente puede continuar procesando y guardar datos. Revisa sus resultados antes de repetir la solicitud.</p><form method="dialog" class="dialog-actions"><button class="secondary" value="back" autofocus>Volver</button><button class="danger" value="confirm">Detener espera</button></form></dialog>
         <footer>
           <span>PIMS / Universidad Nacional de San Agustín de Arequipa</span
           ><span>Trabajo académico · Resultados sujetos a revisión humana</span>
