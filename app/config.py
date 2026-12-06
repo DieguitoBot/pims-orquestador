@@ -9,13 +9,24 @@ load_dotenv(Path(__file__).resolve().parents[1] / ".env")
 
 
 def agent_url(agent_id: str) -> str | None:
-    name = {"riesgos": "RIESGOS_URL", "incidentes": "INCIDENTES_URL", "terceros": "TERCEROS_URL", "evidencias": "EVIDENCIAS_URL", "dsar": "DSAR_URL", "consentimientos": "CONSENTIMIENTOS_URL", "privacy_coach": "PRIVACY_COACH_URL", "soa_studio": "SOA_STUDIO_URL"}.get(agent_id)
-    return os.getenv(name, "").rstrip("/") or None if name else None
+    from .agent_specs import spec
+    item = spec(agent_id)
+    return (os.getenv(item.base_url_env, "").rstrip("/") or None) if item else None
 
 
 def agent_token(agent_id: str) -> str | None:
-    name = {"riesgos": "RIESGOS_TOKEN", "incidentes": "INCIDENTES_TOKEN", "terceros": "TERCEROS_TOKEN", "evidencias": "EVIDENCIAS_TOKEN", "dsar": "DSAR_TOKEN", "consentimientos": "CONSENTIMIENTOS_TOKEN", "privacy_coach": "PRIVACY_COACH_TOKEN", "soa_studio": "SOA_STUDIO_TOKEN"}.get(agent_id)
-    return os.getenv(name, "") or None if name else None
+    from .agent_specs import spec
+    item = spec(agent_id)
+    return secret(item.token_env) if item else None
+
+
+def secret(name):
+    path = os.getenv(name + "_FILE")
+    return Path(path).read_text(encoding="utf-8").strip() if path else os.getenv(name, "") or None
+
+
+def production():
+    return os.getenv("PIMS_ENV", "development") == "production"
 
 
 def timeout_seconds() -> float:

@@ -1,4 +1,4 @@
-# Integración PIMS — arquitectura v0.3
+# Integración PIMS — arquitectura v0.4
 
 ## Una solicitud y cuatro contribuciones
 
@@ -29,7 +29,7 @@ contenido sigue siendo necesaria incluso con estado completado.
 | `incidentes` | [jherson2024/agente_privacidad](https://github.com/jherson2024/agente_privacidad) | POST `/api/analizar` con `descripcion_evento` (máx. 2000) | Implementado; necesita prueba con el equipo del grupo |
 | `terceros` | [S-kkipie/agente-terceros-dpa](https://github.com/S-kkipie/agente-terceros-dpa) | GET `/api/proveedores` para elegir ID, GET `/api/proveedores/<id>` devuelve DPA y riesgo | Implementado para consulta; no registra ni aprueba contratos |
 | `evidencias` | [jhuamaniCond/auditoria-agente-tif-2](https://github.com/jhuamaniCond/auditoria-agente-tif-2) | GET `/api/agente/resumen` autenticado mediante sesión; MCP existe como alternativa | Implementado para cobertura/integridad; no registra evidencias |
-| `dsar` | [JeremyCruzGallegos/agente-dsar-iso27701](https://github.com/JeremyCruzGallegos/agente-dsar-iso27701) | POST `/api/case-analysis`, X-API-Key | Puente preparado; adaptador de colaboración pendiente |
+| `dsar` | [JeremyCruzGallegos/agente-dsar-iso27701](https://github.com/JeremyCruzGallegos/agente-dsar-iso27701) | POST `/api/case-analysis`, X-API-Key | Adaptador HTTP individual preparado con mocks; no incorporado al objetivo por defecto |
 | `consentimientos` | [Dan-Ar5/Auditoria](https://github.com/Dan-Ar5/Auditoria) | POST `/api/auditar` devuelve NDJSON; alternativa MCP stdio | Puente preparado; adaptación especializada pendiente |
 | `privacy_coach` | [DrN25/Privacy-Coach-Agent-ISO-27701](https://github.com/DrN25/Privacy-Coach-Agent-ISO-27701) | FastAPI/MCP para esquemas SQL y contratos | Sin operaciones de análisis expuestas por el puente todavía |
 | `soa_studio` | [gcarrillov/SOA_estudio_agente_AUDITORIA](https://github.com/gcarrillov/SOA_estudio_agente_AUDITORIA) | Catálogo HTTP, JWT y ejecución agéntica | Solo catálogo en el puente; adaptación de ejecución pendiente |
@@ -58,15 +58,18 @@ Comandos por grupo y por sistema operativo: [CONECTAR_GRUPOS.md](CONECTAR_GRUPOS
 POST `/api/ejecuciones` inicia el objetivo y devuelve 202 con un ID. GET
 `/api/ejecuciones/<id>` devuelve los estados reales de llamadas iniciadas y
 terminadas. La pantalla consulta ese estado, sin inventar progreso de LLM/RAG.
-Se permite un flujo coordinado activo a la vez. Su registro en memoria dura una
-hora después de terminar; máximo 30 ejecuciones. Usar un solo worker de Uvicorn.
-Al reiniciar, los historiales de los agentes permanecen pero este registro se pierde.
+Se permite una ejecución activa a la vez, incluidas operaciones individuales.
+Con PostgreSQL 17, core conserva historial e idempotencia. Sin BD, memoria durante
+una hora/máximo 30. Usar un worker. Reiniciar marca interrupted sin repetir acciones.
 Antes de repetir un análisis interrumpido, consultar el historial de V3.
 
 ## Siguiente entrega
 
-Después de la prueba distribuida de cuatro agentes: integrar DSAR y
+Después de la prueba distribuida de cuatro agentes: validar DSAR real e integrar
 Consentimientos para solicitudes específicas; luego Privacy Coach y SoA con sus
 insumos y permisos. No ejecutar a los ocho sobre el mismo texto indiscriminadamente.
 La gestión de evidencias del caso y las puertas de aprobación son un trabajo
 posterior: el flujo actual consulta el expediente, no escribe en él.
+
+La auditoría actual, contratos versionados y controles de despliegue están en
+[arquitectura/CONTRATOS_V1.md](arquitectura/CONTRATOS_V1.md) y [DESPLIEGUE_VPS.md](DESPLIEGUE_VPS.md).

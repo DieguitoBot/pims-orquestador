@@ -11,3 +11,6 @@ __pycache__/
 # Fichas privadas de conexión entre grupos
 .conexion-*.json
 .env.grupo
+deploy/runtime.env
+deploy/*.secret
+deploy/auth*.json

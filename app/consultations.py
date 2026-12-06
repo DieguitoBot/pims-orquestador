@@ -1,22 +1,29 @@
 """Operaciones de consulta contrastadas con los proyectos originales."""
 import os
 import httpx
-from .config import agent_url, agent_token
+from .config import agent_url, secret
+from .agent_specs import gate
+from .transport import auth_headers, bounded_request, validate_url
 from .models import ResultadoAgente
 
 
 async def consultar(agent_id, entrada, client=None):
+    blocked = gate(agent_id)
+    if blocked:
+        return ResultadoAgente(agente=agent_id, estado=blocked, error="Agente no habilitado para esta operación")
     if agent_id == "terceros" and entrada.get("operacion") != "listar_proveedores" and entrada.get("proveedor_id") is None:
         return ResultadoAgente(agente=agent_id, estado="requiere_datos", error="Selecciona el ID del proveedor registrado por el grupo de Terceros.")
     url = agent_url(agent_id)
     if not url:
         return ResultadoAgente(agente=agent_id, estado="no_configurado", error="Configura la URL privada del grupo en el orquestador.")
+    try:
+        validate_url(url)
+    except ValueError:
+        return ResultadoAgente(agente=agent_id, estado="error", error="URL de servicio no permitida")
     async def operar(c):
-        headers = {}
-        token = agent_token(agent_id)
-        if token: headers["Authorization"] = "Bearer " + token
+        headers = auth_headers(agent_id)
         async def get(path):
-            response = await c.get(url + path, headers=headers, timeout=15, follow_redirects=False)
+            response = await bounded_request(c, "GET", url + path, headers=headers, timeout=15)
             response.raise_for_status()
             data = response.json()
             if isinstance(data, dict) and data.get("error"):
@@ -38,9 +45,9 @@ async def consultar(agent_id, entrada, client=None):
                     "dpa": proveedor.get("dpa"), "riesgo_proveedor": proveedor.get("riesgo"),
                     "escala_proveedor": "4×4; no comparable directamente con la matriz 5×5 de Riesgos"}
         if agent_id == "evidencias":
-            usuario, clave = os.getenv("EVIDENCIAS_USUARIO"), os.getenv("EVIDENCIAS_CLAVE")
+            usuario, clave = secret("EVIDENCIAS_USUARIO"), secret("EVIDENCIAS_CLAVE")
             if usuario and clave:
-                login = await c.post(url + "/login", data={"usuario":usuario,"clave":clave}, timeout=15, follow_redirects=False)
+                login = await bounded_request(c, "POST", url + "/login", data={"usuario":usuario,"clave":clave}, timeout=15, headers=headers)
                 if login.status_code not in (302, 303):
                     return ResultadoAgente(agente=agent_id, estado="error", error="No se pudo autenticar con Evidencias. Revisa las credenciales de servicio.")
             data = await get("/api/agente/resumen")
@@ -51,7 +58,7 @@ async def consultar(agent_id, entrada, client=None):
         raise ValueError("Operación no implementada")
     try:
         if client is None:
-            async with httpx.AsyncClient() as c:
+            async with httpx.AsyncClient(trust_env=False) as c:
                 data = await operar(c)
         else:
             data = await operar(client)
@@ -63,7 +70,7 @@ async def consultar(agent_id, entrada, client=None):
         if code in (401,403): error += ": falta autorización de servicio."
         if code == 404 and agent_id == "terceros": error += ": confirma el ID con el grupo de Terceros."
         return ResultadoAgente(agente=agent_id, estado="error", error=error)
-    except httpx.RequestError:
+    except (httpx.RequestError, TimeoutError):
         return ResultadoAgente(agente=agent_id, estado="error", error="El servicio no responde; comprueba red privada, URL y proceso del grupo.")
     except (ValueError, KeyError, TypeError):
         return ResultadoAgente(agente=agent_id, estado="error", error="Respuesta no compatible con el contrato del agente. Revisa su versión.")

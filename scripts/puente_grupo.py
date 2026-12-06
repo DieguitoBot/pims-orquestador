@@ -8,6 +8,7 @@ import httpx
 from dotenv import load_dotenv
 from fastapi import FastAPI, Request, HTTPException
 from fastapi.responses import Response
+from app.transport import bounded_request
 
 load_dotenv(Path(__file__).resolve().parents[1]/'.env.grupo',override=False)
 app=FastAPI(title='Puente privado PIMS',docs_url=None,redoc_url=None,openapi_url=None)
@@ -20,10 +21,10 @@ def permitido(grupo, method, ruta):
             'incidentes':{'/'},
             'terceros':{'/api/estado','/api/proveedores'},
             'evidencias':{'/api/sesion','/api/agente/resumen'},
-            'dsar':{'/api/knowledge/status'},
+            'dsar':{'/api/health','/api/knowledge/status'},
             'consentimientos':{'/api/estado'},
-            'privacy_coach':{'/'},
-            'soa_studio':{'/api/agent/catalog'},
+            'privacy_coach':{'/','/api/status'},
+            'soa_studio':{'/api/health','/api/agent/catalog'},
         }
         if ruta in exactos.get(grupo,set()): return True
         if grupo=='terceros' and ruta.startswith('/api/proveedores/'):
@@ -68,15 +69,15 @@ async def reenviar(ruta:str, request:Request):
     if os.getenv('PIMS_UPSTREAM_API_KEY'): headers['X-API-Key']=os.environ['PIMS_UPSTREAM_API_KEY']
     if os.getenv('PIMS_UPSTREAM_BEARER'): headers['Authorization']='Bearer '+os.environ['PIMS_UPSTREAM_BEARER']
     try:
-        async with httpx.AsyncClient(timeout=300,follow_redirects=False) as client:
+        async with httpx.AsyncClient(timeout=300,follow_redirects=False,trust_env=False) as client:
             if grupo=='evidencias':
                 usuario,clave=os.getenv('PIMS_EVIDENCIAS_USUARIO'),os.getenv('PIMS_EVIDENCIAS_CLAVE')
                 if usuario and clave:
-                    login=await client.post(target+'/login',data={'usuario':usuario,'clave':clave})
+                    login=await bounded_request(client,'POST',target+'/login',data={'usuario':usuario,'clave':clave},timeout=15)
                     if login.status_code not in (302,303):
                         raise HTTPException(502,'Revisa el acceso de servicio a Evidencias en el equipo del grupo.')
-            r=await client.request(request.method,target+path,content=payload,headers=headers)
+            r=await bounded_request(client,request.method,target+path,content=payload,headers=headers,timeout=300)
             if len(r.content)>2_000_000: raise HTTPException(502,'La respuesta supera el límite del puente.')
             return Response(r.content,status_code=r.status_code,media_type=r.headers.get('content-type','application/json'),headers={'Cache-Control':'no-store'})
-    except httpx.RequestError:
+    except (httpx.RequestError, ValueError, TimeoutError):
         raise HTTPException(502,'El agente nativo no responde. Su grupo debe iniciarlo en el puerto configurado.')

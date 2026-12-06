@@ -1,8 +1,11 @@
-# Validación de colaboración distribuida — 09/11/2026
+# Validación del panel — actualización 06/12/2026
 
-## Estado actual v0.3
+## Estado actual v0.4
 
-- 21 pruebas Python aprobadas.
+- La suite original de 21 pruebas se conserva. La validación ampliada y sus
+  resultados están en [INFORME_FINAL](arquitectura/INFORME_FINAL.md).
+- El panel añade DSAR, historial y claves de idempotencia; el DOM ampliado prueba
+  también su funcionamiento con ocho agentes desconectados.
 - Prueba DOM aprobada con inicio del objetivo, consulta de progreso, cuatro
   resultados, intercambios de contexto e informe integrado.
 - La prueba HTTP simulada comprueba que Riesgos recibe datos de Incidentes,

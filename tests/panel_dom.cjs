@@ -60,6 +60,12 @@ let nextResponse = {
 };
 w.fetch = async (url, options) => {
   if (!options || !options.method) {
+    if (url === "/api/ejecuciones") return {ok:true, json:async () => ({
+      persistence:"postgresql", items:[{solicitud_id:"stored-id", operation:"incidente_proveedor", status:"partially_completed"}]
+    })};
+    if (url === "/api/v1/flujos") return {ok:true, json:async () => [
+      {id:"consulta_proveedor_evidencias", max_parallel:2, steps:[{agent:"terceros"},{agent:"evidencias"}]}
+    ]};
     if (url.startsWith("/api/ejecuciones/"))
       return { ok: true, json: async () => nextResponse };
     if (url === "/api/agentes/estado")
@@ -80,7 +86,7 @@ w.fetch = async (url, options) => {
       };
     return { ok: true, json: async () => agents };
   }
-  calls.push({ url, body: JSON.parse(options.body) });
+  calls.push({ url, body: JSON.parse(options.body), headers: options.headers });
   if (url === "/api/ejecuciones")
     return {
       ok: true,
@@ -116,7 +122,7 @@ function submit() {
   w.eval(fs.readFileSync(path.join(root, "app/web/panel.js"), "utf8"));
   await waitFor(() => w.document.querySelectorAll(".agent-card").length === 8);
   assert.equal($("count-agents").textContent, "08");
-  assert.equal($("count-adapters").textContent, "04");
+  assert.equal($("count-adapters").textContent, "05");
   assert.equal($("count-online").textContent, "—");
   assert.equal(w.document.querySelectorAll(".plan-row").length, 8);
   $("check-connections").click();
@@ -134,6 +140,7 @@ function submit() {
   assert.equal(calls[0].url, "/api/agentes/riesgos/ejecutar");
   assert.equal(calls[0].body.entrada.probabilidad, 4);
   assert.equal(calls[0].body.entrada.exigir_ia, true);
+  assert(calls[0].headers["Idempotency-Key"].length >= 8);
   assert.equal($("result-title").textContent, "Solicitud completada");
   assert($("result-content").textContent.includes("Guardada en V3"));
   assert.equal(
@@ -241,6 +248,27 @@ function submit() {
   assert($("result-content").textContent.includes("4 de 4 agentes"));
   assert($("result-content").textContent.includes("terceros → riesgos"));
   assert.equal($("download-report").hidden, false);
+  $("load-history").click();
+  await waitFor(() => $("history-list").querySelectorAll("article").length === 1);
+  assert($("history-notice").textContent.includes("persistente"));
+  assert($("history-list").textContent.includes("partially_completed"));
+  $("operation").value = "dsar";
+  $("operation").dispatchEvent(new w.Event("change"));
+  assert.equal($("risk-fields").hidden, true);
+  assert.equal($("description").maxLength, 4000);
+  nextResponse = {agente:"dsar", estado:"no_configurado", error:"Falta URL"};
+  submit();
+  await waitFor(() => !$("execute").disabled);
+  assert.equal(calls[4].url, "/api/agentes/dsar/ejecutar");
+  assert.equal(calls[4].body.entrada.scope, "normativa");
+  w.fetch = async () => ({ok:true, json:async () => ({
+    comprobado: new Date().toISOString(),
+    agentes:agents.map(a => ({...a, state:"not_configured", conectividad:"sin_configurar", configurado:false}))
+  })});
+  $("check-connections").click();
+  await waitFor(() => !$("check-connections").disabled);
+  assert.equal(w.document.querySelectorAll(".agent-card").length, 8);
+  assert.equal($("count-online").textContent, "00");
   assert.deepEqual(errors, []);
   console.log(
     "DOM OK: catálogo, navegación, conexiones, formulario real, errores, flujo, modal y salida segura.",

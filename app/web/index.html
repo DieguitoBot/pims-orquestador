@@ -54,6 +54,9 @@
         <button class="nav-item" data-view="integracion">
           <span aria-hidden="true">04</span> Plan de integración
         </button>
+        <button class="nav-item" data-view="historial">
+          <span aria-hidden="true">05</span> Historial
+        </button>
       </nav>
     </header>
     <div class="workspace">
@@ -151,6 +154,7 @@
                 </option>
                 <option value="riesgos">Evaluación de Riesgos · V3</option>
                 <option value="incidentes">Análisis de Incidentes</option>
+                <option value="dsar">Análisis normativo DSAR</option>
                 <option value="flujo">Flujo Incidentes → Riesgos</option>
               </select>
               <p class="field-help" id="operation-help">
@@ -390,6 +394,15 @@
             </p>
           </div>
           <div id="integration-plan"></div>
+        </section>
+        <section class="view" hidden id="view-historial">
+          <h1>Historial de ejecuciones</h1>
+          <p id="history-notice">Consulta estados, resultados parciales y acciones pendientes.</p>
+          <button class="primary" id="load-history">Actualizar historial</button>
+          <div id="history-list" aria-live="polite"></div>
+          <h2>Flujos configurables</h2>
+          <p>Las operaciones de cada flujo se ejecutan por contrato; ningún agente ausente se simula.</p>
+          <div id="configured-flows"></div>
         </section>
         <dialog id="agent-dialog">
           <button

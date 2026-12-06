@@ -1,0 +1,13 @@
+{
+  "flows": [
+    {
+      "id": "consulta_proveedor_evidencias",
+      "contract_version": "1.0",
+      "max_parallel": 2,
+      "steps": [
+        {"id": "proveedor", "agent": "terceros"},
+        {"id": "expediente", "agent": "evidencias"}
+      ]
+    }
+  ]
+}
