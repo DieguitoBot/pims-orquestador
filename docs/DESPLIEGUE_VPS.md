@@ -30,6 +30,8 @@ Compose de producción no publica puertos. Proxy futuro en la misma red, upstrea
 
 El operador fija hosts confiables. Transporte valida URL, rechaza credenciales/rutas base/query/fragmentos, metadata/link-local y puertos administrativos, no sigue redirects, desactiva proxies heredados y fija la IP resuelta en producción conservando Host/SNI. No permitir nombres DNS controlados por terceros no confiables. CORS no habilita acceso entre orígenes; mutaciones rechazan Origin ajeno. El proxy debe limitar conexiones/velocidad además del límite de cuerpo de 64 KiB de la aplicación.
 
+El middleware incorpora admisión local global, por identidad verificada y para scrypt, con HTTP 429/Retry-After; no confía en IP ni cabeceras reenviadas. Revisar [límites, compatibilidad y riesgos de autenticación](SEGURIDAD_AUTENTICACION.md), incluido que `/health` puede devolver 429 bajo saturación. Son controles en memoria para un único trabajador y no sustituyen la protección de conexiones en Caddy ni un ensayo de capacidad.
+
 ## Construcción y arranque (solo tras aprobación de despliegue)
 
 ```bash

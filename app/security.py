@@ -1,17 +1,24 @@
 """Autenticación local, roles y límites antes de procesar JSON."""
 import base64
+import asyncio
 import hashlib
 import hmac
 import json
 import logging
 import os
 from pathlib import Path
-from urllib.parse import urlsplit
+import anyio
 from starlette.responses import JSONResponse
 from .config import production
+from .security_limits import Limits
 
 ROLES = {"viewer", "operator", "admin"}
 MAX_BODY = 65536
+MAX_AUTHORIZATION = 4096  # Bytes del valor crudo, antes de decodificar/base64/hash.
+MAX_USERNAME = 256
+MAX_PASSWORD = 1024
+MAX_TOKEN = 2048
+BODY_TIMEOUT = 10
 
 
 def users():
@@ -31,20 +38,41 @@ def users():
     return data
 
 
-def identify(header, identities):
-    if identities is None:
-        return "local-development", "admin"
+def parse_authorization(header):
+    """Acota credenciales antes de cualquier cálculo criptográfico."""
     try:
+        if len(header.encode("utf-8")) > MAX_AUTHORIZATION:
+            return None
         scheme, value = header.split(" ", 1)
+        if not value:
+            return None
         if scheme.lower() == "basic":
-            username, password = base64.b64decode(value, validate=True).decode().split(":", 1)
+            raw = base64.b64decode(value, validate=True)
+            username, password = raw.split(b":", 1)
+            if not username or len(username) > MAX_USERNAME or len(password) > MAX_PASSWORD:
+                return None
+            return "basic", (username.decode("utf-8"), password.decode("utf-8"))
+        if scheme.lower() == "bearer" and len(value.encode("utf-8")) <= MAX_TOKEN:
+            return "bearer", value
+    except (ValueError, UnicodeError):
+        pass
+    return None
+
+
+def verify(parsed, identities):
+    if parsed is None:
+        return None
+    scheme, value = parsed
+    try:
+        if scheme == "basic":
+            username, password = value
             item = identities.get(username, {})
             salt, expected = item.get("password_hash", "").split(":")
             actual = hashlib.scrypt(password.encode(), salt=bytes.fromhex(salt),
                                     n=16384, r=8, p=1).hex()
             if hmac.compare_digest(actual, expected):
                 return username, item["role"]
-        elif scheme.lower() == "bearer":
+        elif scheme == "bearer":
             digest = hashlib.sha256(value.encode()).hexdigest()
             for username, item in identities.items():
                 if hmac.compare_digest(digest, item.get("token_sha256", "")):
@@ -52,6 +80,12 @@ def identify(header, identities):
     except (ValueError, UnicodeError, KeyError):
         pass
     return None
+
+
+def identify(header, identities):
+    if identities is None:
+        return "local-development", "admin"
+    return verify(parse_authorization(header), identities)
 
 
 def validate_security():
@@ -63,26 +97,78 @@ def validate_security():
 
 
 class SecurityMiddleware:
-    def __init__(self, app):
+    def __init__(self, app, limits=None):
         self.app = app
+        self.limits = limits if limits is not None else Limits()
 
     async def __call__(self, scope, receive, send):
         if scope["type"] != "http":
             return await self.app(scope, receive, send)
-        headers = {k.decode().lower(): v.decode() for k, v in scope["headers"]}
-        async def reject(code, message):
+        retry = self.limits.requests.enter()
+        if retry:
+            response = JSONResponse({"detail": "Demasiadas solicitudes"}, status_code=429,
+                                    headers={"Retry-After": str(retry), "Cache-Control": "no-store"})
+            return await response(scope, receive, send)
+        try:
+            await self.handle(scope, receive, send)
+        finally:
+            self.limits.requests.leave()
+
+    async def handle(self, scope, receive, send):
+        identity_budget = None
+        async def reject(code, message, retry=0):
+            extra = {"Cache-Control": "no-store"}
+            if code == 401:
+                extra["WWW-Authenticate"] = 'Basic realm="PIMS", charset="UTF-8"'
+            if retry:
+                extra["Retry-After"] = str(retry)
             response = JSONResponse({"detail": message}, status_code=code,
-                headers={"WWW-Authenticate": 'Basic realm="PIMS", charset="UTF-8"'} if code == 401 else {})
+                                    headers=extra)
             await response(scope, receive, send)
+        # Inspeccionar bytes crudos antes de crear strings o seleccionar una cabecera.
+        authorization = [v for k, v in scope["headers"] if k.lower() == b"authorization"]
+        if any(len(value) > MAX_AUTHORIZATION for value in authorization):
+            return await reject(431, "Cabecera de autorización demasiado grande")
+        if len(authorization) > 1:
+            return await reject(401, "Autenticación requerida")
+        headers = {k.decode("latin-1").lower(): v.decode("latin-1") for k, v in scope["headers"]}
         if production():
             host = headers.get("host", "").split(":")[0]
             if host not in os.getenv("PIMS_TRUSTED_HOSTS", "").split(","):
                 return await reject(400, "Host no permitido")
         if scope["path"] != "/health":
+            retry = self.limits.auth.enter()
+            if retry:
+                return await reject(429, "Demasiados intentos de autenticación", retry)
             try:
-                actor = identify(headers.get("authorization", ""), users())
+                identities = users()
+                if identities is None:
+                    actor = ("local-development", "admin")
+                else:
+                    parsed = parse_authorization(headers.get("authorization", ""))
+                    if parsed and parsed[0] == "basic":
+                        retry = self.limits.scrypt.enter()
+                        if retry:
+                            return await reject(429, "Autenticación temporalmente ocupada", retry)
+                        try:
+                            work = asyncio.get_running_loop().run_in_executor(None, verify, parsed, identities)
+                        except BaseException:
+                            self.limits.scrypt.leave()
+                            raise
+                        # shield conserva el trabajo al cancelar el cliente. El cupo
+                        # pertenece al thread hasta que termina, nunca a la petición.
+                        def completed(future):
+                            self.limits.scrypt.leave()
+                            if not future.cancelled():
+                                future.exception()  # Consumir errores si el cliente ya se fue.
+                        work.add_done_callback(completed)
+                        actor = await asyncio.shield(work)
+                    else:
+                        actor = verify(parsed, identities)
             except (OSError, ValueError, RuntimeError):
                 return await reject(503, "Autenticación no configurada")
+            finally:
+                self.limits.auth.leave()
             if actor is None:
                 return await reject(401, "Autenticación requerida")
             scope.setdefault("state", {}).update(actor=actor[0], role=actor[1])
@@ -96,18 +182,35 @@ class SecurityMiddleware:
                 allowed = os.getenv("PIMS_ALLOWED_ORIGINS", "").split(",")
                 if origin and origin != expected and origin not in allowed:
                     return await reject(403, "Origen no permitido")
+            identity_budget = self.limits.identity(actor[0])
+            retry = identity_budget.enter() if identity_budget else 1
+            if retry:
+                return await reject(429, "Demasiadas solicitudes de esta identidad", retry)
+        try:
+            await self.serve(scope, receive, send, reject)
+        finally:
+            if identity_budget is not None:
+                identity_budget.leave()
+
+    async def serve(self, scope, receive, send, reject):
         # Acotar también cuerpos chunked, antes de que FastAPI los materialice.
         chunks, length = [], 0
-        while True:
-            message = await receive()
-            if message["type"] == "http.disconnect":
-                return
-            length += len(message.get("body", b""))
-            if length > MAX_BODY:
-                return await reject(413, "Solicitud demasiado grande")
-            chunks.append(message.get("body", b""))
-            if not message.get("more_body"):
-                break
+        try:
+            with anyio.fail_after(BODY_TIMEOUT):
+                while True:
+                    message = await receive()
+                    if message["type"] == "http.disconnect":
+                        return
+                    length += len(message.get("body", b""))
+                    if length > MAX_BODY:
+                        return await reject(413, "Solicitud demasiado grande")
+                    # Evitar lista ilimitada de fragmentos vacíos.
+                    if message.get("body"):
+                        chunks.append(message["body"])
+                    if not message.get("more_body"):
+                        break
+        except TimeoutError:
+            return await reject(408, "Tiempo de recepción agotado")
         consumed = False
         async def bounded_receive():
             nonlocal consumed
