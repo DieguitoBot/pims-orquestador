@@ -1,0 +1,150 @@
+{
+  "registry_version": "1.0",
+  "agents": [
+    {
+      "id": "evidencias",
+      "enabled": true,
+      "maintenance": false,
+      "protocol": "http",
+      "adapter": "legacy",
+      "contract_version": "1.0",
+      "source_commit": "d43a46411765ca3b1265b5c0bc3d10291b0e8a14",
+      "deployment_mode": "external",
+      "base_url_env": "EVIDENCIAS_URL",
+      "token_env": "EVIDENCIAS_TOKEN",
+      "auth_type": "session",
+      "health_path": "/api/sesion",
+      "timeout_seconds": 120,
+      "capabilities": [
+        "consultar_cobertura"
+      ]
+    },
+    {
+      "id": "consentimientos",
+      "enabled": true,
+      "maintenance": false,
+      "protocol": "http",
+      "adapter": "pending",
+      "contract_version": "1.0",
+      "source_commit": "39af04543d780e7ef510fc730707a0e848066752",
+      "deployment_mode": "external",
+      "base_url_env": "CONSENTIMIENTOS_URL",
+      "token_env": "CONSENTIMIENTOS_TOKEN",
+      "auth_type": "bearer",
+      "health_path": "/api/estado",
+      "timeout_seconds": 120,
+      "capabilities": [
+        "auditar_consentimiento"
+      ]
+    },
+    {
+      "id": "dsar",
+      "enabled": true,
+      "maintenance": false,
+      "protocol": "http",
+      "adapter": "dsar",
+      "contract_version": "1.0",
+      "source_commit": "a9420a4839c2d86d546c3eec1f796478ae6d1017",
+      "deployment_mode": "external",
+      "base_url_env": "DSAR_URL",
+      "token_env": "DSAR_TOKEN",
+      "auth_type": "api_key",
+      "health_path": "/api/health",
+      "timeout_seconds": 120,
+      "capabilities": [
+        "analizar_caso"
+      ]
+    },
+    {
+      "id": "incidentes",
+      "enabled": true,
+      "maintenance": false,
+      "protocol": "http",
+      "adapter": "legacy",
+      "contract_version": "1.0",
+      "source_commit": "2f092e9f82a74088df1c4f8e83f61fe57eb1037c",
+      "deployment_mode": "external",
+      "base_url_env": "INCIDENTES_URL",
+      "token_env": "INCIDENTES_TOKEN",
+      "auth_type": "bearer",
+      "health_path": "/",
+      "timeout_seconds": 120,
+      "capabilities": [
+        "analizar_incidente"
+      ]
+    },
+    {
+      "id": "privacy_coach",
+      "enabled": true,
+      "maintenance": false,
+      "protocol": "http",
+      "adapter": "pending",
+      "contract_version": "1.0",
+      "source_commit": "df24e45de0d3eb606984f4e103be1d15ac060301",
+      "deployment_mode": "external",
+      "base_url_env": "PRIVACY_COACH_URL",
+      "token_env": "PRIVACY_COACH_TOKEN",
+      "auth_type": "bearer",
+      "health_path": "/api/status",
+      "timeout_seconds": 120,
+      "capabilities": [
+        "consultar_privacidad"
+      ]
+    },
+    {
+      "id": "riesgos",
+      "enabled": true,
+      "maintenance": false,
+      "protocol": "http",
+      "adapter": "legacy",
+      "contract_version": "1.0",
+      "source_commit": "aa5fed73826bb5576336685e4683ade1b5ae25a1",
+      "deployment_mode": "external",
+      "base_url_env": "RIESGOS_URL",
+      "token_env": "RIESGOS_TOKEN",
+      "auth_type": "bearer",
+      "health_path": "/api/status",
+      "timeout_seconds": 120,
+      "capabilities": [
+        "evaluar_riesgos"
+      ]
+    },
+    {
+      "id": "soa_studio",
+      "enabled": true,
+      "maintenance": false,
+      "protocol": "http",
+      "adapter": "pending",
+      "contract_version": "1.0",
+      "source_commit": "e93b0a47e982d4218c184af77bc4a9959f5cdc4f",
+      "deployment_mode": "external",
+      "base_url_env": "SOA_STUDIO_URL",
+      "token_env": "SOA_STUDIO_TOKEN",
+      "auth_type": "bearer",
+      "health_path": "/api/health",
+      "timeout_seconds": 120,
+      "capabilities": [
+        "evaluar_controles"
+      ]
+    },
+    {
+      "id": "terceros",
+      "enabled": true,
+      "maintenance": false,
+      "protocol": "http",
+      "adapter": "legacy",
+      "contract_version": "1.0",
+      "source_commit": "3e2599bdf789e94497259995f741cbc9d3f8ede4",
+      "deployment_mode": "external",
+      "base_url_env": "TERCEROS_URL",
+      "token_env": "TERCEROS_TOKEN",
+      "auth_type": "bearer",
+      "health_path": "/api/estado",
+      "timeout_seconds": 120,
+      "capabilities": [
+        "listar_proveedores",
+        "consultar_proveedor"
+      ]
+    }
+  ]
+}

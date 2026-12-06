@@ -6,8 +6,18 @@ const views = {
   evaluar: "Nueva solicitud",
   flujos: "Flujos de trabajo",
   integracion: "Plan de integración",
+  historial: "Historial",
 };
 const statuses = {
+  registered: ["Registrado · sin comprobar", "muted"],
+  not_configured: ["Sin configurar", "amber"],
+  adapter_pending: ["Adaptador pendiente", "muted"],
+  offline: ["Sin conexión", "red"],
+  online: ["Contrato validado", "green"],
+  degraded: ["Accesible · validación pendiente", "amber"],
+  incompatible: ["Contrato incompatible", "red"],
+  maintenance: ["En mantenimiento", "amber"],
+  disabled: ["Desactivado", "muted"],
   sin_comprobar: ["Sin comprobar", "muted"],
   pendiente: ["Por integrar", "muted"],
   sin_configurar: ["Sin configurar", "amber"],
@@ -38,7 +48,7 @@ function link(label, url) {
 }
 function badge(agent) {
   const key =
-    agent.integracion === "pendiente" ? "pendiente" : agent.conectividad;
+    agent.state || (agent.integracion === "pendiente" ? "pendiente" : agent.conectividad);
   const [label, cls] = statuses[key] || statuses.sin_comprobar;
   return el("span", label, "pill " + cls);
 }
@@ -129,6 +139,10 @@ function detail(a) {
     ["Recibe", a.entrada],
     ["Devuelve", a.salida],
     ["Siguiente conexión", a.siguiente_paso],
+    ["Capacidades declaradas", (a.capabilities || []).join(", ")],
+    ["Contrato local", a.contract_version || "Pendiente"],
+    ["Commit inspeccionado", a.source_commit || "Sin fijar"],
+    ["Contrato remoto", a.contract_validated ? "Validado" : "No validado por la sonda HTTP"],
   ])
     dl.append(el("dt", label), el("dd", value));
   root.append(dl, link("Revisar repositorio ↗", a.repositorio));
@@ -200,12 +214,13 @@ async function checkConnections() {
 }
 function updateOperation() {
   const op = $("operation").value;
-  $("risk-fields").hidden = op === "incidentes";
+  $("risk-fields").hidden = ["incidentes", "dsar"].includes(op);
   $("provider-fields").hidden = op !== "objetivo";
   $("provider-id").disabled = op !== "objetivo";
   $("flow-caution").hidden = !["flujo", "objetivo"].includes(op);
-  $("description").maxLength = op === "riesgos" ? 5000 : 2000;
+  $("description").maxLength = op === "riesgos" ? 5000 : op === "dsar" ? 4000 : 2000;
   const help = {
+    dsar: "Consulta normativa con evidencias y citas. Requiere credencial de servicio; el análisis no aprueba una solicitud de derechos.",
     objetivo:
       "Una solicitud coordina Incidentes, Terceros, Evidencias y Riesgos. Los resultados se atribuyen a cada agente; las conexiones ausentes quedan pendientes.",
     riesgos:
@@ -217,6 +232,7 @@ function updateOperation() {
   };
   $("operation-help").textContent = help[op];
   const routes = {
+    dsar: [["Orquestador", "Valida el caso."], ["DSAR", "Recupera evidencia normativa y devuelve una respuesta para revisión."]],
     objetivo: [
       ["Incidentes", "Analiza el evento descrito."],
       ["Terceros", "Consulta proveedor, DPA y su matriz 4×4."],
@@ -476,8 +492,15 @@ async function execute(event) {
       ? risk
       : {
           entrada:
-            op === "riesgos" ? risk : { descripcion_evento: description },
+            op === "riesgos" ? risk : op === "dsar" ? {case: description, scope: "normativa"} : { descripcion_evento: description },
         };
+  const signature = JSON.stringify({op, payload, provider: $("provider-id").value});
+  if (!state.pendingRequest || state.pendingRequest.signature !== signature) {
+    const bytes = new Uint8Array(16);
+    crypto.getRandomValues(bytes);
+    state.pendingRequest = {signature, key: Array.from(bytes, x => x.toString(16).padStart(2, "0")).join("")};
+  }
+  const requestHeaders = {"Content-Type": "application/json", "Idempotency-Key": state.pendingRequest.key};
   state.busy = true;
   $("execute").disabled = true;
   $("execute").textContent = "Solicitud en curso…";
@@ -512,7 +535,7 @@ async function execute(event) {
       };
       const r = await fetch("/api/ejecuciones", {
         method: "POST",
-        headers: { "Content-Type": "application/json" },
+        headers: requestHeaders,
         body: JSON.stringify(jobBody),
         signal: controller.signal,
       });
@@ -544,7 +567,7 @@ async function execute(event) {
     } else {
       const r = await fetch(url, {
         method: "POST",
-        headers: { "Content-Type": "application/json" },
+        headers: requestHeaders,
         body: JSON.stringify(payload),
         signal: controller.signal,
       });
@@ -558,6 +581,7 @@ async function execute(event) {
     }
     const seconds = Math.round((performance.now() - started) / 1000);
     renderResult(response, seconds);
+    state.pendingRequest = null;
     status.className =
       "execution-status" + (response.estado === "completado" ? "" : " error");
     status.textContent =
@@ -674,4 +698,47 @@ $("load-providers").addEventListener("click", async () => {
 });
 $("provider-list").addEventListener("change", () => {
   $("provider-id").value = $("provider-list").value;
+});
+
+$("load-history").addEventListener("click", async () => {
+  const root = $("history-list");
+  root.replaceChildren();
+  try {
+    const r = await fetch("/api/ejecuciones");
+    if (!r.ok) throw Error("No se pudo consultar el historial autorizado.");
+    const data = await r.json();
+    $("history-notice").textContent = data.persistence === "memory"
+      ? "Historial temporal en memoria: se pierde al reiniciar."
+      : "Historial persistente. Las ejecuciones interrumpidas requieren conciliación antes de repetir.";
+    if (!data.items.length) root.append(el("p", "Todavía no hay ejecuciones."));
+    for (const item of data.items) {
+      const row = el("article", null, "plan-row");
+      row.append(el("strong", item.operation), el("span", item.status), el("small", item.solicitud_id));
+      const open = el("button", "Ver resultado y trazabilidad", "text-button");
+      open.addEventListener("click", async () => {
+        const response = await fetch("/api/ejecuciones/" + encodeURIComponent(item.solicitud_id));
+        if (!response.ok) { $("history-notice").textContent = "Resultado no disponible."; return; }
+        renderResult(await response.json(), "—");
+        activate("evaluar");
+      });
+      row.append(open);
+      if (item.status === "running") {
+        const cancel = el("button", "Detener espera local", "text-button");
+        cancel.addEventListener("click", async () => {
+          cancel.disabled = true;
+          const response = await fetch("/api/ejecuciones/" + encodeURIComponent(item.solicitud_id) + "/cancelar", {method: "POST"});
+          $("history-notice").textContent = response.ok
+            ? "Espera detenida. El agente puede haber guardado datos: concilia antes de repetir."
+            : "No se pudo detener; verifica permisos y estado.";
+        });
+        row.append(cancel);
+      }
+      root.append(row);
+    }
+    const flows = await fetch("/api/v1/flujos");
+    if (flows.ok) $("configured-flows").replaceChildren(...(await flows.json()).map(f =>
+      el("p", f.id + " · " + f.steps.map(s => s.agent).join(" → ") + " · paralelismo máximo " + f.max_parallel)));
+  } catch (e) {
+    $("history-notice").textContent = e.message;
+  }
 });

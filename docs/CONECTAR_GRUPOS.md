@@ -187,8 +187,9 @@ python -m uvicorn app.main:app --host 127.0.0.1 --port 9000
 ```
 
 Antes, conservar `RIESGOS_URL=http://127.0.0.1:8180` en `.env` si tu V3 corre allí.
-Reiniciar Uvicorn tras importar fichas. **No usar varios workers**: los flujos en
-curso se conservan en memoria del proceso, por un máximo de una hora al finalizar.
+Reiniciar Uvicorn tras importar fichas. **No usar varios workers**. Con PostgreSQL se conserva el historial; las tareas
+activas quedan interrumpidas al reiniciar. Sin BD, retención en memoria de una hora.
+La guía actual de contrato y roles está en [GUIA_INTEGRACION_PARA_GRUPOS.md](GUIA_INTEGRACION_PARA_GRUPOS.md).
 
 ## F. Ensayo conjunto
 

@@ -1,0 +1,15 @@
+# Desarrollo local independiente. No usar junto con compose.yaml.
+name: pims-orquestador-dev
+services:
+  orquestador:
+    build: .
+    image: pims-orquestador:dev
+    environment:
+      PIMS_ENV: development
+    ports: ["127.0.0.1:9000:9000"]
+    read_only: true
+    tmpfs: ["/tmp:size=16m"]
+    mem_limit: 512m
+    cpus: 1.0
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]

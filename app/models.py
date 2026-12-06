@@ -1,10 +1,11 @@
 """Contratos externos del prototipo."""
 from typing import Any, Literal
 
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, ConfigDict
 
 
 class EvaluacionIncidente(BaseModel):
+    model_config = ConfigDict(extra="forbid")
     descripcion: str = Field(min_length=10, max_length=5000)
     probabilidad: int = Field(ge=1, le=5, strict=True)
     impacto: int = Field(ge=1, le=5, strict=True)
@@ -13,6 +14,7 @@ class EvaluacionIncidente(BaseModel):
 
 
 class LlamadaAgente(BaseModel):
+    model_config = ConfigDict(extra="forbid")
     entrada: dict[str, Any] = Field(default_factory=dict)
 
 
@@ -21,9 +23,11 @@ class ResultadoAgente(BaseModel):
     estado: str
     resultado: Any = None
     error: str | None = None
+    contrato: dict[str, Any] | None = None
 
 
 class AnalisisIncidente(BaseModel):
+    model_config = ConfigDict(extra="forbid")
     descripcion_evento: str = Field(min_length=10, max_length=2000)
 
 

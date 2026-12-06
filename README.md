@@ -2,7 +2,9 @@
 
 Prototipo de **orquestación externa** de ocho proyectos agénticos para un sistema de gestión de privacidad (PIMS). Conserva los repositorios originales: este servicio solo conoce sus interfaces y coordina los resultados.
 
-> **Estado v0.3:** un objetivo coordina Incidentes, Terceros, Evidencias y Riesgos desde una sola solicitud. Pasa resultados reales a Riesgos, muestra progreso e informe integrado y señala servicios/datos pendientes. Cuatro adaptadores están implementados; su prueba distribuida requiere que los grupos publiquen sus servicios. Los otros cuatro siguen pendientes.
+> **Evolución v0.4:** se conserva el objetivo de cuatro agentes y el panel. Cinco adaptadores HTTP (incluido DSAR), registro versionado, historial opcional PostgreSQL 17, roles, idempotencia y Compose privado. Consentimientos, Privacy Coach, SoA y MCP siguen pendientes. Las pruebas locales no acreditan integración distribuida.
+
+Lee [auditoría](docs/arquitectura/AUDITORIA_ORQUESTADOR.md), [matriz y commits](docs/arquitectura/MATRIZ_COMPATIBILIDAD_AGENTES.md), [contratos](docs/arquitectura/CONTRATOS_V1.md), [guía de grupos](docs/GUIA_INTEGRACION_PARA_GRUPOS.md) y [despliegue/rollback](docs/DESPLIEGUE_VPS.md).
 
 ## Arquitectura
 
@@ -10,7 +12,8 @@ Prototipo de **orquestación externa** de ocho proyectos agénticos para un sist
 Cliente -> FastAPI (puerto 9000) -> registro + adaptadores
                                    |-> Incidentes /api/analizar (HTTP)
                                    |-> Riesgos /api/evaluar (HTTP)
-                                   |-> seis agentes pendientes (HTTP/MCP)
+                                   |-> consultas Evidencias/Terceros + DSAR
+                                   |-> Consentimientos/Coach/SoA pendientes
 ```
 
 La coordinación interna de cada agente (LLM, RAG, LangGraph, MCP, base de datos, aprobaciones) no se reemplaza.
@@ -22,8 +25,9 @@ git clone https://github.com/DieguitoBot/pims-orquestador.git
 cd pims-orquestador
 python3 -m venv .venv
 source .venv/bin/activate
-pip install -r requirements.txt
-cp .env.example .env
+pip install -r requirements.lock
+# Solo si NO existe .env:
+cp -n .env.example .env
 uvicorn app.main:app --host 127.0.0.1 --port 9000
 ```
 
@@ -69,7 +73,7 @@ Las pruebas de Python usan transportes HTTP simulados: no llaman a las laptops d
 
 ## Proyectos
 
-Consulta `app/registry.py` y `docs/INTEGRACION.md`. El proyecto cuenta **ocho repositorios independientes**, incluso cuando algunos incluyen subagentes internos.
+Consulta `config/agents.json`, `app/registry.py` y `docs/INTEGRACION.md`. El proyecto cuenta **ocho repositorios independientes**, incluso cuando algunos incluyen subagentes internos.
 
 ## Seguridad y alcance
 
@@ -91,7 +95,7 @@ Consulta `app/registry.py` y `docs/INTEGRACION.md`. El proyecto cuenta **ocho re
 7. **Flujos de trabajo** prepara Incidentes → Riesgos. Requiere ambos servicios configurados; Incidentes recibe `descripcion_evento` (máx. 2000 caracteres).
 8. **Plan de integración** explica las dependencias de los ocho proyectos con enlaces reales a GitHub.
 
-No hay historial central persistente ni aprobaciones en este panel: los datos continúan en cada agente. No se guardan resultados en localStorage. Las descargas solo se realizan al pulsar sus botones.
+El panel permite consultar historial central cuando se configura PostgreSQL; sin BD usa memoria. Los datos nativos continúan en cada agente y no se aprueban decisiones institucionales desde aquí. No se guardan resultados en localStorage. Las descargas solo se realizan al pulsar sus botones.
 
 Al actualizar un clon existente, conserva tu `.env` y reinicia Uvicorn para leer los cambios. Si tu configuración aún usa el puerto 5000 para Riesgos, cámbiala a 8180 (o al puerto real de V3). Un `.env` existente no se sobrescribe al hacer `git pull`.
 
@@ -131,10 +135,14 @@ no se adivina por nombre y las matrices 4×4 y 5×5 permanecen diferenciadas.
 
 El objetivo se inicia con `POST /api/ejecuciones` y se sigue con
 `GET /api/ejecuciones/{solicitud_id}`. El panel consulta estados reales por paso.
-No volver a pulsar Ejecutar para consultar el estado. Los detalles se conservan
-en memoria hasta una hora después de finalizar, con máximo 30 registros y un solo
-flujo activo. Reiniciar el orquestador pierde este registro; no borra historiales
-de los agentes. Ejecutar Uvicorn con **un solo worker**, como en los ejemplos.
+No volver a pulsar Ejecutar para consultar el estado. Con PostgreSQL se conserva
+el historial y la idempotencia tras reinicio; las tareas activas quedan interrumpidas,
+sin repetición automática. Sin BD, memoria con una hora/30 registros. Toda ejecución
+comparte límite de una activa. Ejecutar Uvicorn con **un solo worker**.
+
+En producción, Idempotency-Key es obligatoria; el panel la genera por solicitud.
+Autenticación HTTP con roles viewer/operator/admin y secretos por archivos protegidos.
+El Compose de producción no publica puertos ni crea PostgreSQL.
 
 La consulta de Evidencias no registra archivos ni relaciona automáticamente el
 análisis con un expediente. El informe integrado prepara esa revisión humana.

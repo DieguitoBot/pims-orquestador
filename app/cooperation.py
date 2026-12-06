@@ -3,6 +3,7 @@ import json
 import time
 from uuid import uuid4
 from .adapters import ejecutar_http
+from .tracing import trace
 
 ETAPAS = [
     ("incidentes", "Analizar el incidente"),
@@ -24,7 +25,7 @@ def fragmento_contexto(data, limite):
 async def coordinar(data, client=None, notificar=None):
     pasos = etapas_iniciales()
     intercambios, pendientes = [], []
-    solicitud = str(uuid4())
+    solicitud = (trace.get() or {}).get("request_id", str(uuid4()))
     async def avisar():
         if notificar: await notificar(pasos)
     async def ejecutar(index, entrada):
