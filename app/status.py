@@ -30,6 +30,8 @@ def catalogo():
             datos["nombre"] = item.name
         if item.adapter == "dsar":
             datos["integracion"] = "adaptador_http"
+        elif item.adapter == "async_http":
+            datos["integracion"] = "adaptador_asincrono"
         blocked = gate(id_)
         state = blocked or ("registered" if agent_url(id_) else "not_configured")
         observed = evidence(id_, item, agent_url(id_))
@@ -37,6 +39,7 @@ def catalogo():
             state = "incompatible"
         result.append(dict(id=id_, **datos, configurado=bool(agent_url(id_)),
             interfaz_url=url_publica(id_), conectividad="sin_comprobar", state=state,
+            execution_mode=item.execution_mode,
             capabilities=item.capabilities, contract_version=item.contract_version,
             source_commit=item.source_commit, adapter_implemented=item.adapter != "pending",
             reachable=None, authenticated=observed.get("authenticated"), contract_validated=observed.get("contract_validated", False),

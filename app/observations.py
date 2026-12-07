@@ -15,8 +15,14 @@ def credential_fingerprint(agent_id, spec):
 
 def record(agent_id, spec, result, configured_url):
     protected = ((agent_id == "dsar" and spec.auth_type == "api_key")
+                 or (spec.auth_type == "bearer" and bool(agent_token(agent_id)))
                  or spec.deployment_mode == "private_bridge") and bool(agent_token(agent_id))
     protected = protected or (agent_id == "evidencias" and bool(secret("EVIDENCIAS_USUARIO")) and bool(secret("EVIDENCIAS_CLAVE")))
+    res_dict = result.resultado if isinstance(result.resultado, dict) else {}
+    remote_info = res_dict.get("trabajo_remoto") if isinstance(res_dict.get("trabajo_remoto"), dict) else {}
+    codigo_error = remote_info.get("codigo_error") or res_dict.get("codigo_error")
+    auth_failed = codigo_error in ("no_autenticado", "acceso_denegado")
+    auth_ok = protected and result.estado in ("completado", "esperando_remoto")
     LAST[agent_id] = {
         "source_commit": spec.source_commit,
         "_credential_fingerprint": credential_fingerprint(agent_id, spec),
@@ -24,9 +30,9 @@ def record(agent_id, spec, result, configured_url):
         "configured_url": configured_url,
         "checked_at": datetime.now(timezone.utc).isoformat(),
         "operation_succeeded": result.estado == "completado",
-        "contract_validated": result.estado == "completado",
+        "contract_validated": result.estado in ("completado", "esperando_remoto"),
         "incompatible": result.estado == "incompatible",
-        "authenticated": True if protected and result.estado == "completado" else None,
+        "authenticated": False if auth_failed else True if auth_ok else None,
     }
 
 

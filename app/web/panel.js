@@ -586,9 +586,9 @@ async function execute(event) {
         );
       const id = response.solicitud_id;
       $("live-progress").hidden = false;
-      while (["en_curso", "en_cola"].includes(response.estado)) {
+      while (["en_curso", "en_cola", "esperando_remoto"].includes(response.estado) || ["running", "waiting_remote_job"].includes(response.status)) {
         renderLive(response);
-        await new Promise((resolve) => setTimeout(resolve, 1000));
+        await new Promise((resolve) => setTimeout(resolve, 2000));
         const poll = await fetch("/api/ejecuciones/" + encodeURIComponent(id), {
           signal: controller.signal,
         });
@@ -616,6 +616,26 @@ async function execute(event) {
             ? response.detail
             : "El servidor rechazó la solicitud. Revisa los datos o la conexión.",
         );
+      if (r.status === 202 && response.solicitud_id) {
+        const id = response.solicitud_id;
+        let retryMs = Math.max(2000, (Number(r.headers.get("Retry-After")) || 5) * 1000);
+        while (["en_curso", "en_cola", "esperando_remoto"].includes(response.estado) || ["running", "waiting_remote_job"].includes(response.status)) {
+          await new Promise((resolve) => setTimeout(resolve, Math.min(retryMs, 15000)));
+          const poll = await fetch("/api/ejecuciones/" + encodeURIComponent(id), {
+            signal: controller.signal,
+          });
+          const snapshot = await poll.json();
+          if (!poll.ok)
+            throw Error(
+              poll.status === 429 ? httpError(poll) : typeof snapshot.detail === "string"
+                ? snapshot.detail
+                : "No se pudo consultar el estado del trabajo asíncrono.",
+            );
+          response = snapshot;
+          const nextRetry = Number(poll.headers.get("Retry-After"));
+          if (nextRetry > 0) retryMs = nextRetry * 1000;
+        }
+      }
     }
     const seconds = Math.round((performance.now() - started) / 1000);
     renderResult(response, seconds);
@@ -784,9 +804,17 @@ function formatDate(value) {
   return Number.isNaN(date.getTime()) ? "Fecha no disponible" : date.toLocaleString("es-PE", {dateStyle: "short", timeStyle: "short"});
 }
 const executionStates = {
-  running: ["En curso", "amber"], completed: ["Completada", "green"],
-  partially_completed: ["Parcial", "amber"], waiting_for_agent: ["Pendiente de agente", "muted"],
-  failed: ["Con errores", "red"], interrupted: ["Interrumpida", "amber"], cancelled: ["Cancelada", "muted"],
+  running: ["En curso", "amber"],
+  waiting_remote_job: ["Esperando trabajo remoto", "amber"],
+  waiting_for_human: ["Espera humana", "amber"],
+  agent_unconfigured: ["Agente no configurado", "muted"],
+  adapter_pending: ["Adaptador pendiente", "muted"],
+  waiting_for_agent: ["Pendiente de agente (histórico)", "muted"],
+  completed: ["Completada", "green"],
+  partially_completed: ["Parcial", "amber"],
+  failed: ["Con errores", "red"],
+  interrupted: ["Interrumpida", "amber"],
+  cancelled: ["Cancelada", "muted"],
 };
 function operationName(operation) {
   if (operation === "incidente_proveedor") return "Incidente con proveedor";
@@ -806,7 +834,7 @@ function confirmCancel() {
 function renderHistory() {
   const root = $("history-list");
   const filter = $("history-status").value;
-  const items = state.history.filter(item => filter === "all" || item.status === filter);
+  const items = state.history.filter(item => filter === "all" || item.status === filter || item.estado_canonico === filter);
   $("history-count").textContent = items.length + " de " + state.history.length + " en esta página";
   if (!items.length) {
     root.replaceChildren(el("p", state.history.length ? "No hay solicitudes con este estado en esta página." : "Aún no hay ejecuciones. Crea una solicitud para comenzar.", "empty-state"));
@@ -828,7 +856,8 @@ function renderHistory() {
       const cell = el("td"); cell.dataset.label = label; row.append(cell); return cell;
     });
     cells[0].append(el("strong", operationName(item.operation)), el("small", item.solicitud_id || "Sin identificador"));
-    const [label, color] = executionStates[item.status] || [item.status || item.estado || "Sin estado", "muted"];
+    const canonical = item.estado_canonico || item.status;
+    const [label, color] = executionStates[canonical] || executionStates[item.status] || [item.status || item.estado || "Sin estado", "muted"];
     cells[1].append(el("span", label, "pill " + color));
     const date = el("time", formatDate(item.actualizado));
     if (typeof item.actualizado === "number" && Number.isFinite(item.actualizado)) date.dateTime = new Date(item.actualizado * 1000).toISOString();
@@ -853,17 +882,44 @@ function renderHistory() {
       finally { open.disabled = false; }
     });
     cells[3].append(open);
-    if (item.status === "running") {
-      const cancel = el("button", "Detener espera local", "text-button");
+    const actions = Array.isArray(item.acciones_disponibles)
+      ? item.acciones_disponibles
+      : (["running", "waiting_remote_job"].includes(item.status) ? ["ver", "cancelar"] : ["ver"]);
+    if (actions.includes("conciliar")) {
+      const reconcile = el("button", "Conciliar estado remoto", "text-button");
+      reconcile.type = "button";
+      reconcile.addEventListener("click", async () => {
+        reconcile.disabled = true;
+        try {
+          const response = await fetch("/api/ejecuciones/" + encodeURIComponent(item.solicitud_id) + "/conciliar", {method: "POST"});
+          const data = await response.json().catch(() => ({}));
+          if (!response.ok) throw Error(typeof data.detail === "string" ? data.detail : httpError(response, "No se pudo conciliar el trabajo remoto."));
+          await loadHistory();
+          $("history-notice").textContent = "Conciliación completada. Estado actual: " + (executionStates[data.estado_canonico || data.status]?.[0] || data.status) + ".";
+        } catch (error) { $("history-notice").textContent = error.message; }
+        finally { reconcile.disabled = false; }
+      });
+      cells[3].append(reconcile);
+    }
+    if (actions.includes("cancelar")) {
+      const cancelLabel = item.status === "waiting_remote_job" ? "Cancelar trabajo remoto" : "Detener espera local";
+      const cancel = el("button", cancelLabel, "text-button");
       cancel.type = "button";
       cancel.addEventListener("click", async () => {
         if (!await confirmCancel()) return;
         cancel.disabled = true;
         try {
           const response = await fetch("/api/ejecuciones/" + encodeURIComponent(item.solicitud_id) + "/cancelar", {method: "POST"});
-          if (!response.ok) throw Error(httpError(response, "No se pudo detener; verifica permisos y estado."));
+          const data = await response.json().catch(() => ({}));
+          if (!response.ok) throw Error(typeof data.detail === "string" ? data.detail : httpError(response, "No se pudo cancelar; verifica permisos y estado."));
           await loadHistory();
-          $("history-notice").textContent = "Espera detenida. El agente puede haber guardado datos: concilia antes de repetir.";
+          if (response.status === 202 || data.cancelacion_remota_confirmada === false) {
+            $("history-notice").textContent = data.mensaje || "Cancelación solicitada, pero la inferencia remota ya estaba en curso. Sigue conciliando hasta estado terminal.";
+          } else if (data.status === "cancelled") {
+            $("history-notice").textContent = data.mensaje || "Solicitud cancelada correctamente.";
+          } else {
+            $("history-notice").textContent = data.mensaje || "Estado actualizado tras solicitar cancelación.";
+          }
         } catch (error) { $("history-notice").textContent = error.message; }
         finally { cancel.disabled = false; }
       });

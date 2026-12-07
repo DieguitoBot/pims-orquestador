@@ -4,6 +4,12 @@ import sqlite3
 from contextlib import contextmanager
 from .redaction import redact
 
+V1_STATUS_FALLBACK = {
+    "agent_unconfigured": "waiting_for_agent",
+    "adapter_pending": "waiting_for_agent",
+    "waiting_remote_job": "running",
+}
+
 
 class StorageError(RuntimeError):
     pass
@@ -15,6 +21,7 @@ class SQLStore:
         self.prefix = "" if sqlite_path else "core."
         self.placeholder = "?" if sqlite_path else "%s"
         self.lease = None
+        self.schema_version = 2
         if sqlite_path:
             # Exclusivamente backend de pruebas; nunca migración productiva.
             with self.connection() as c:
@@ -43,8 +50,10 @@ class SQLStore:
                     raise StorageError("Se requiere PostgreSQL 17")
                 if not self.lease.execute("SELECT pg_try_advisory_lock(277012025)").fetchone()[0]:
                     raise StorageError("Otra instancia del orquestador ya está activa")
-                if self.lease.execute("SELECT max(version) FROM core.schema_migrations").fetchone()[0] != 1:
-                    raise StorageError("Migración core pendiente")
+                version = self.lease.execute("SELECT max(version) FROM core.schema_migrations").fetchone()[0]
+                if version not in (1, 2):
+                    raise StorageError("Migración core pendiente o incompatible")
+                self.schema_version = int(version)
             except Exception:
                 self.close()
                 raise StorageError("No se pudo verificar esquema o exclusividad de core") from None
@@ -74,6 +83,11 @@ class SQLStore:
     def _decode(self, value):
         return json.loads(value) if isinstance(value, str) else value
 
+    def _db_status(self, canonical_status: str) -> str:
+        if not self.sqlite_path and self.schema_version == 1:
+            return V1_STATUS_FALLBACK.get(canonical_status, canonical_status)
+        return canonical_status
+
     def get(self, id_):
         with self.connection() as c:
             row = c.execute(f"SELECT snapshot FROM {self.prefix}executions WHERE id={self.placeholder}", (id_,)).fetchone()
@@ -86,10 +100,11 @@ class SQLStore:
 
     def list(self, limit=100, offset=0, *, summaries=False):
         fields = ("solicitud_id", "execution_id", "request_id", "correlation_id",
-                  "estado", "status", "actualizado", "operation", "contract_version")
+                  "estado", "status", "actualizado", "operation", "contract_version",
+                  "trabajo_remoto")
         if summaries:
             columns = ",".join(
-                f"json_extract(snapshot, '$.{k}')" if self.sqlite_path else f"snapshot->>'{k}'"
+                f"json_extract(snapshot, '$.{k}')" if self.sqlite_path else f"snapshot->'{k}'" if k == "trabajo_remoto" else f"snapshot->>'{k}'"
                 for k in fields)
         else:
             columns = "snapshot"
@@ -97,17 +112,41 @@ class SQLStore:
             rows = c.execute(f"SELECT {columns} FROM {self.prefix}executions ORDER BY updated DESC LIMIT {self.placeholder} OFFSET {self.placeholder}",
                              (limit, offset)).fetchall()
         if summaries:
-            return [dict(zip(fields, row)) for row in rows]
+            items = []
+            for row in rows:
+                entry = dict(zip(fields, row))
+                if isinstance(entry.get("trabajo_remoto"), str):
+                    try:
+                        entry["trabajo_remoto"] = json.loads(entry["trabajo_remoto"])
+                    except ValueError:
+                        entry["trabajo_remoto"] = None
+                if isinstance(entry.get("actualizado"), str):
+                    try:
+                        entry["actualizado"] = float(entry["actualizado"])
+                    except ValueError:
+                        pass
+                items.append(entry)
+            return items
         return [self._decode(row[0]) for row in rows]
 
     def running(self):
         with self.connection() as c:
             rows = c.execute(f"SELECT snapshot FROM {self.prefix}executions WHERE status='running'").fetchall()
+        items = [self._decode(row[0]) for row in rows]
+        return [item for item in items if item.get("status") != "waiting_remote_job"]
+
+    def waiting_remote(self):
+        with self.connection() as c:
+            if not self.sqlite_path and self.schema_version == 1:
+                rows = c.execute(f"SELECT snapshot FROM {self.prefix}executions WHERE snapshot->>'status'='waiting_remote_job'").fetchall()
+            else:
+                rows = c.execute(f"SELECT snapshot FROM {self.prefix}executions WHERE status='waiting_remote_job'").fetchall()
         return [self._decode(row[0]) for row in rows]
 
     def save(self, snapshot, *, create=False, key=None, fingerprint=None):
         clean = redact(snapshot)
-        values = (clean["status"], json.dumps(clean, ensure_ascii=False), clean["actualizado"], clean["solicitud_id"])
+        db_status = self._db_status(clean["status"])
+        values = (db_status, json.dumps(clean, ensure_ascii=False), clean["actualizado"], clean["solicitud_id"])
         with self.connection() as c:
             if create:
                 marks = ",".join([self.placeholder] * 6)

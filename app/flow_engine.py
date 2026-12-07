@@ -73,15 +73,31 @@ async def run_flow(flow, inputs, notify, client=None):
                 results[step.id] = {"agente":step.agent, "estado":"waiting_for_agent",
                                     "error":"Dependencia sin resultado válido; paso no ejecutado"}
             else:
-                result = await ejecutar_http(step.agent, inputs.get(step.id, {}), client)
+                result = await ejecutar_http(step.agent, inputs.get(step.id, {}), client, step_id=step.id)
                 results[step.id] = result.model_dump(mode="json")
             await notify([{"step_id":s.id, **results.get(s.id, {"agente":s.agent, "estado":"pendiente"})} for s in flow.steps])
     while len(results) < len(flow.steps):
         ready = [s for s in flow.steps if s.id not in results and set(s.depends_on) <= results.keys()]
         await asyncio.gather(*(run(s) for s in ready))
     completed = sum(r["estado"] == "completado" for r in results.values())
-    return {"estado":"completado" if completed == len(results) else "parcial" if completed else "error",
-            "status":"completed" if completed == len(results) else "partially_completed" if completed else "waiting_for_agent",
+    interrupted = any(r["estado"] == "interrumpido" for r in results.values())
+    estados = {r["estado"] for r in results.values()}
+    if completed == len(results):
+        estado_final, status_final = "completado", "completed"
+    elif completed:
+        estado_final, status_final = "parcial", "partially_completed"
+    elif interrupted:
+        estado_final, status_final = "interrumpido", "interrupted"
+    elif estados == {"no_configurado"}:
+        estado_final, status_final = "no_configurado", "agent_unconfigured"
+    elif estados <= {"adapter_pending", "no_integrado"}:
+        estado_final, status_final = "adapter_pending", "adapter_pending"
+    elif estados <= {"no_configurado", "adapter_pending", "no_integrado", "maintenance", "disabled", "waiting_for_agent"}:
+        estado_final, status_final = "error", "waiting_for_agent"
+    else:
+        estado_final, status_final = "error", "failed"
+    return {"estado": estado_final,
+            "status": status_final,
             "pasos":[{"step_id":s.id, **results[s.id]} for s in flow.steps],
             "pendientes":[{"agente":"revision_humana", "accion":"Revisar resultados; ninguna aprobación institucional emitida"}],
             "flow_id":flow.id}

@@ -1,5 +1,7 @@
 """HTTP limitado, sin redirects, proxies heredados ni retries de POST."""
 import asyncio
+from datetime import datetime, timezone
+from email.utils import parsedate_to_datetime
 import ipaddress
 import os
 import socket
@@ -10,6 +12,28 @@ from .agent_specs import spec
 from .tracing import trace_headers
 
 MAX_RESPONSE = 2_000_000
+
+
+def parse_retry_after(value: str | None, *, default: float = 5.0,
+                      minimum: float = 0.05, maximum: float = 120.0) -> float:
+    """Interpreta Retry-After (segundos o fecha HTTP) con límites seguros."""
+    if not value:
+        return max(minimum, min(maximum, default))
+    raw = str(value).strip()
+    try:
+        seconds = float(raw)
+        if seconds >= 0:
+            return max(minimum, min(maximum, seconds))
+    except ValueError:
+        pass
+    try:
+        dt = parsedate_to_datetime(raw)
+        if dt.tzinfo is None:
+            dt = dt.replace(tzinfo=timezone.utc)
+        delta = (dt - datetime.now(timezone.utc)).total_seconds()
+        return max(minimum, min(maximum, max(0.0, delta)))
+    except Exception:
+        return max(minimum, min(maximum, default))
 
 
 class UnsafeURL(ValueError):
@@ -53,7 +77,7 @@ def auth_headers(agent_id):
     return headers
 
 
-async def bounded_request(client, method, url, *, timeout=120, **kwargs):
+async def bounded_request(client, method, url, *, timeout=120, max_response=MAX_RESPONSE, **kwargs):
     parsed = urlsplit(url)
     # Solo las rutas del adaptador se añaden a una URL base validada.
     validate_url(parsed.scheme + "://" + parsed.netloc)
@@ -74,6 +98,7 @@ async def bounded_request(client, method, url, *, timeout=120, **kwargs):
         headers["Host"] = parsed.netloc
         extensions["sni_hostname"] = parsed.hostname
         url = str(httpx.URL(url).copy_with(host=ip))
+    limit = min(MAX_RESPONSE, max_response) if max_response else MAX_RESPONSE
     async with asyncio.timeout(timeout) if hasattr(asyncio, "timeout") else _Deadline(timeout):
         async with client.stream(method, url, headers=headers, timeout=timeout,
                                  follow_redirects=False, extensions=extensions, **kwargs) as response:
@@ -82,7 +107,7 @@ async def bounded_request(client, method, url, *, timeout=120, **kwargs):
             chunks, size = [], 0
             async for chunk in response.aiter_bytes():
                 size += len(chunk)
-                if size > MAX_RESPONSE:
+                if size > limit:
                     raise ValueError("Respuesta demasiado grande")
                 chunks.append(chunk)
             return httpx.Response(response.status_code, headers=response.headers,
