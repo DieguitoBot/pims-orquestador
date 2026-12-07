@@ -65,7 +65,7 @@ class AdapterTests(unittest.IsolatedAsyncioTestCase):
         async with httpx.AsyncClient(transport=httpx.MockTransport(lambda r:self.fail('No network'))) as c:
             r = await PendingAdapter('consentimientos').execute({}, c)
         self.assertEqual(r.estado, 'adapter_pending')
-        self.assertEqual(r.contrato['status'], 'waiting_for_agent')
+        self.assertEqual(r.contrato['status'], 'adapter_pending')
 
     async def test_maintenance_disabled_and_version_block_network(self):
         original = json.loads(Path('config/agents.json').read_text())
@@ -89,11 +89,11 @@ class AdapterTests(unittest.IsolatedAsyncioTestCase):
             for response in responses:
                 async with httpx.AsyncClient(transport=httpx.MockTransport(lambda r:response)) as c:
                     self.assertNotEqual((await ejecutar_http('riesgos', {}, c)).estado,'completado')
-            for error in (httpx.ReadTimeout, httpx.ConnectError):
+            for error, expected_state in ((httpx.ReadTimeout, 'interrumpido'), (httpx.ConnectError, 'error')):
                 def fail(req): raise error('secret must not leak', request=req)
                 async with httpx.AsyncClient(transport=httpx.MockTransport(fail)) as c:
                     result = await ejecutar_http('riesgos', {}, c)
-                    self.assertEqual(result.estado,'error')
+                    self.assertEqual(result.estado, expected_state)
                     self.assertNotIn('secret must not leak', result.model_dump_json())
 
     async def test_dsar_real_envelope_auth_and_trace(self):

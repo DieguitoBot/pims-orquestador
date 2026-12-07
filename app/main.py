@@ -6,7 +6,7 @@ from fastapi.exceptions import RequestValidationError
 from fastapi.responses import FileResponse, JSONResponse
 from fastapi.staticfiles import StaticFiles
 
-from .adapters import ejecutar_http
+from .adapters import ejecutar_http, ASYNC_WAIT_COMPLETION
 from .models import EvaluacionIncidente, LlamadaAgente, AnalisisIncidente, FlujoIncidente, ObjetivoProveedor
 from .status import catalogo, comprobar_agentes
 from .registry import AGENTS
@@ -27,6 +27,7 @@ async def lifespan(app):
     specs()
     definitions()
     executions.preparar()
+    executions.iniciar_poller()
     yield
     await executions.cerrar()
 
@@ -61,9 +62,12 @@ def health():
 @app.get("/api/admin/configuracion")
 def configuracion_administrativa():
     from .agent_specs import specs
-    return {"registry_version":"1.0", "single_worker":True,
-            "persistence_configured":executions.STORE is not None,
-            "agents":list(specs())}
+    all_specs = specs()
+    return {"registry_version": "1.0", "single_worker": True,
+            "persistence_configured": executions.STORE is not None,
+            "schema_version": executions.STORE.schema_version if executions.STORE else None,
+            "agents": list(all_specs),
+            "async_agents": [aid for aid, s in all_specs.items() if s.execution_mode == "async"]}
 
 
 @app.get("/api/agentes")
@@ -74,8 +78,10 @@ def listar_agentes():
 @app.post("/api/agentes/{agente_id}/ejecutar")
 async def ejecutar_agente(agente_id: str, body: LlamadaAgente, request: Request):
     from .agent_specs import specs
-    if agente_id not in specs():
+    all_specs = specs()
+    if agente_id not in all_specs:
         raise HTTPException(404, "Agente no registrado. Usa su identificador exacto del catálogo; por ejemplo, riesgos (plural).")
+    agent_spec = all_specs[agente_id]
     # Validar el contrato antes de llamar al servicio externo.
     from pydantic import ValidationError
     try:
@@ -88,13 +94,34 @@ async def ejecutar_agente(agente_id: str, body: LlamadaAgente, request: Request)
             DSARInput.model_validate(body.entrada)
     except ValidationError:
         raise HTTPException(422, "Revisa descripción y valoración: Riesgos requiere probabilidad e impacto 1–5; Incidentes recibe descripcion_evento (10–2000 caracteres).")
+    is_async = agent_spec.execution_mode == "async"
+
     async def run(data, notify):
+        if is_async:
+            tok = ASYNC_WAIT_COMPLETION.set(False)
+            try:
+                return await ejecutar_http(agente_id, data)
+            finally:
+                ASYNC_WAIT_COMPLETION.reset(tok)
         return await ejecutar_http(agente_id, data)
+
     try:
-        return await executions.ejecutar_inline(body.entrada, runner=run,
+        result = await executions.ejecutar_inline(body.entrada, runner=run,
             operation="agent:" + agente_id, **execution_options(request))
     except ValueError as exc:
         raise HTTPException(409, str(exc))
+
+    if result and result.get("status") == "waiting_remote_job":
+        remote = result.get("trabajo_remoto") or {}
+        retry_after = remote.get("retry_after_seconds") or (
+            agent_spec.async_config.poll_interval_seconds if agent_spec.async_config else 5
+        )
+        headers = {
+            "Location": f"/api/ejecuciones/{result['solicitud_id']}",
+            "Retry-After": str(max(1, int(round(float(retry_after))))),
+        }
+        return JSONResponse(content=result, status_code=202, headers=headers)
+    return result
 
 
 @app.post("/api/flujos/incidente-riesgo")
@@ -152,7 +179,27 @@ def historial(limit: int = Query(50, ge=1, le=100), offset: int = Query(0, ge=0)
 
 @app.post("/api/ejecuciones/{solicitud_id}/cancelar")
 async def cancelar_objetivo(solicitud_id: str):
-    result = await executions.cancelar(solicitud_id)
+    try:
+        result = await executions.cancelar(solicitud_id)
+    except executions.InvalidTransitionError as exc:
+        raise HTTPException(409, str(exc))
+    except executions.RemoteActionError as exc:
+        headers = {"Retry-After": str(max(1, int(round(exc.retry_after))))} if exc.retry_after else None
+        return JSONResponse({"detail": str(exc)}, status_code=exc.status_code, headers=headers)
+    if result is None:
+        raise HTTPException(404, "Ejecución no encontrada")
+    http_status = result.pop("_http_status", 200)
+    if http_status == 202:
+        return JSONResponse(content=result, status_code=202)
+    return result
+
+
+@app.post("/api/ejecuciones/{solicitud_id}/conciliar")
+async def conciliar_objetivo(solicitud_id: str):
+    try:
+        result = await executions.conciliar(solicitud_id)
+    except executions.InvalidTransitionError as exc:
+        raise HTTPException(409, str(exc))
     if result is None:
         raise HTTPException(404, "Ejecución no encontrada")
     return result

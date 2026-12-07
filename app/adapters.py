@@ -1,4 +1,5 @@
 """Adaptadores HTTP de prueba. Contratos definitivos sujetos a validación."""
+from contextvars import ContextVar
 from typing import Any
 
 import httpx
@@ -10,6 +11,8 @@ from .models import ResultadoAgente
 from .contracts import RiskOutput, IncidentOutput
 
 PATHS = {"incidentes": "/api/analizar", "riesgos": "/api/evaluar"}
+ASYNC_WAIT_COMPLETION: ContextVar[bool] = ContextVar("pims_async_wait_completion", default=True)
+REMOTE_JOB_CALLBACK: ContextVar[Any] = ContextVar("pims_remote_job_callback", default=None)
 
 
 async def _ejecutar_http(
@@ -57,6 +60,15 @@ async def _ejecutar_http(
         return ResultadoAgente(agente=agent_id, estado="incompatible", error="Respuesta inválida o demasiado grande")
 
 
-async def ejecutar_http(agent_id, entrada, client=None):
-    from .adapter_runtime import adapter_for
-    return await adapter_for(agent_id).execute(entrada, client)
+async def ejecutar_http(agent_id, entrada, client=None, *, step_id="main",
+                        on_remote_job=None, wait_for_completion=None):
+    from .adapter_runtime import adapter_for, AsyncHTTPAdapter
+    adapter = adapter_for(agent_id)
+    if isinstance(adapter, AsyncHTTPAdapter):
+        wait_flag = ASYNC_WAIT_COMPLETION.get() if wait_for_completion is None else wait_for_completion
+        cb = REMOTE_JOB_CALLBACK.get() if on_remote_job is None else on_remote_job
+        return await adapter.execute(
+            entrada, client, step_id=step_id,
+            on_remote_job=cb, wait_for_completion=wait_flag,
+        )
+    return await adapter.execute(entrada, client)

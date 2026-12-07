@@ -31,7 +31,7 @@ async def coordinar(data, client=None, notificar=None):
     async def ejecutar(index, entrada):
         p=pasos[index];p["estado"]="en_curso"
         await avisar();inicio=time.monotonic()
-        r=await ejecutar_http(p["agente"], entrada, client)
+        r=await ejecutar_http(p["agente"], entrada, client, step_id=f"etapa_{index}_{p['agente']}")
         p.update(r.model_dump());p["duracion_segundos"]=round(time.monotonic()-inicio,2)
         if r.estado!="completado":
             pendientes.append({"agente":p["agente"],"accion":r.error or "Revisar ejecución"})

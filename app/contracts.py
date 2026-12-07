@@ -6,8 +6,22 @@ from pydantic import BaseModel, ConfigDict, Field, model_validator
 
 AgentState = Literal["registered", "not_configured", "adapter_pending", "offline",
                      "online", "degraded", "incompatible", "maintenance", "disabled"]
-ExecutionState = Literal["running", "completed", "partially_completed", "failed",
-                         "waiting_for_agent", "waiting_for_human", "cancelled", "interrupted"]
+ExecutionState = Literal[
+    "running",
+    "waiting_remote_job",
+    "completed",
+    "partially_completed",
+    "failed",
+    "waiting_for_agent",
+    "agent_unconfigured",
+    "adapter_pending",
+    "waiting_for_human",
+    "cancelled",
+    "interrupted",
+]
+
+RemoteJobTerminalState = Literal["completado", "fallido", "interrumpido", "cancelado"]
+RemoteJobState = Literal["pendiente", "en_curso", "completado", "fallido", "interrumpido", "cancelado"]
 
 
 class StrictModel(BaseModel):
@@ -83,3 +97,25 @@ class IncidentOutput(BaseModel):
         if not any((self.evento, self.categoria, self.resumen, self.clasificacion)):
             raise ValueError("Resultado de incidente ausente")
         return self
+
+
+class AsyncJobOutput(BaseModel):
+    """Respuesta del contrato asíncrono del agente remoto (p. ej. Riesgos V3)."""
+    model_config = ConfigDict(extra="allow")
+    trabajo_id: str = Field(pattern=r"^[A-Za-z0-9_-]{1,128}$")
+    estado: RemoteJobState
+    reutilizado: bool = False
+    evaluacion_id: str | None = None
+    evaluacion_objetivo_id: str | None = None
+    consulta_url: str | None = None
+    cancelar_url: str | None = None
+    reporte_url: str | None = None
+    codigo_error: str | None = None
+    error: str | None = None
+    detalle_estado: str | None = None
+    duracion_segundos: float | None = None
+    cancelacion_solicitada: bool = False
+    cancelacion_remota_confirmada: bool | None = None
+    inferencia_iniciada: bool | None = None
+    resultado: Any = None
+    trazabilidad: dict[str, Any] | None = None
